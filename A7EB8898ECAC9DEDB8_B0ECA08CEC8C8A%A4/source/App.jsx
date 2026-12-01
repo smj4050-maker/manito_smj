@@ -2985,7 +2985,7 @@ function PhotoChatView({readOnly=false,isRevealed=false,posts,ready,onPost,onDel
   };
   const send=async()=>{if(busy||processing)return;setBusy(true);try{if(await onPost(text,image)){setText('');setImage('');}}finally{setBusy(false);}};
   return <div className="flex flex-col min-h-full gap-3 pb-4">
-    <div className="flex items-end justify-between border-b border-dashed border-slate-300 pb-2"><div><h2 className="text-sm font-bold text-blue-700">📷 울장복 사진첩</h2><p className="text-[10px] text-slate-500 mt-1">미니미 별명으로 사진과 짧은 한마디를 함께 나눠요.</p></div></div>
+    <div className="flex items-end justify-between border-b border-dashed border-slate-300 pb-2"><div><h2 className="text-sm font-bold text-blue-700">📷 울장복 사진첩</h2><p className="text-[10px] text-slate-500 mt-1">미니미 별명으로 사진과 짧은 한마디를 함께 나눠요.</p><p className="mt-2 text-xs font-bold text-orange-700">본인이 누구인지 들키지 않도록 내용 작성에 유의하세요!</p></div></div>
     {!readOnly&&<div className="border border-slate-300 bg-white p-3 rounded-sm">
       {image&&<div className="mb-2 bg-slate-50 p-2 border border-slate-200"><img src={image} alt="올릴 사진 미리보기" className="max-h-40 w-full object-contain"/><button onClick={()=>{fileVersion.current++;setImage('');}} className="text-[10px] text-red-500 mt-1">첨부 취소</button></div>}
       <textarea aria-label="사진첩 한마디" maxLength={500} value={text} onChange={e=>setText(e.target.value)} placeholder="사진과 함께 짧은 한마디를 남겨보세요!" className="w-full min-h-[66px] border border-slate-300 bg-slate-50 p-2 text-xs outline-none focus:border-blue-400 rounded-sm"/>
