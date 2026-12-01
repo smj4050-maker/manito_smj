@@ -896,13 +896,18 @@ export default function App() {
     await deleteDoc(doc(treeCollection(),post.memberId));
   });
 
-  const handlePhotoPost = (text,image) => runAction('photo-post',async()=>{
+  const handlePhotoPost = (text,image,nameMode) => runAction('photo-post',async()=>{
     if(!isAdmin)requireParticipant(publicConfig);
     const clean=String(text).trim();
     if((!clean&&!image)||clean.length>500)throw new Error('사진이나 1~500자의 글을 입력해주세요.');
     if(image && (!image.startsWith('data:image/jpeg;base64,')||image.length>MAX_PHOTO_URL))throw new Error('사진을 다시 골라주세요.');
+    const nickname = isAdmin ? '방장' : profiles[myName].nickname;
+    const useRealName = !isAdmin && nameMode === 'real';
+    const displayName = useRealName ? myName : nickname;
+    if (!window.confirm(`${useRealName ? "본명" : "별명"} “${displayName}”으로 올릴까요?\n\n본인이 누구인지 들키지 않도록 사진과 내용 작성에 유의하세요!\n등록 후 작성자 이름은 바꿀 수 없어요.`)) return false;
     const id=makeId();
-    await setDoc(doc(photosCollection(),id),{id,uid:user.uid,memberId:isAdmin?'admin':assignment.memberId,nickname:isAdmin?'방장':profiles[myName].nickname,text:clean,image:image||'',createdAt:serverTimestamp()});
+    await setDoc(doc(photosCollection(),id),{id,uid:user.uid,memberId:isAdmin?'admin':assignment.memberId,nickname,
+      ...(useRealName ? { realName: displayName } : {}),text:clean,image:image||'',createdAt:serverTimestamp()});
   });
   const handlePhotoDelete = post => runAction('photo-delete',async()=>{
     if(!isAdmin)requireParticipant(publicConfig);
@@ -1352,6 +1357,10 @@ function AdminView({ onSetup, isRevealed, onToggleReveal, onBack, config, profil
   const [motionPreviewOpen,setMotionPreviewOpen]=useState(false);
   const [demoCrowdProfiles,setDemoCrowdProfiles] = useState({});
   
+  const drawActive = config?.hasDraw && !!config.roundId;
+  const pendingDraw = drawActive ? members.filter(member =>
+    profiles?.[member.name]?.drawSeenRoundId !== config.roundId) : [];
+
   const allUsers = config?.pairs ? Object.keys(config.pairs) : [];
   const submittedUsers = allUsers.filter(u => profiles?.[u]?.giftSubmitted);
   const pendingUsers = allUsers.filter(u => !profiles?.[u]?.giftSubmitted);
@@ -1425,6 +1434,16 @@ function AdminView({ onSetup, isRevealed, onToggleReveal, onBack, config, profil
       </div>
 
 
+      <section className="mb-4 rounded border border-amber-200 bg-amber-50 p-3 text-sm text-slate-700" aria-label="마니또 뽑기 미완료">
+        <h3 className="font-bold text-amber-950">마니또 뽑기 미완료{drawActive && ` ${pendingDraw.length}명`}</h3>
+        {!drawActive ? <p className="mt-1 text-xs text-slate-600">마니또 배정 후 확인할 수 있어요.</p>
+          : pendingDraw.length ? <>
+            <p className="mt-1 text-xs text-slate-600">현재 회차에서 뽑기 완료 기록이 없는 구성원이에요.</p>
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-xs">{pendingDraw.map(member=>
+              <li key={member.id}>{member.name}{member.department && ` · ${member.department}`}</li>
+            )}</ul>
+          </> : <p className="mt-1 text-xs text-slate-600">모든 구성원이 뽑기를 완료했어요.</p>}
+      </section>
       <div className="bg-blue-50 border border-blue-200 rounded p-3 mb-3 flex flex-wrap gap-2 items-center justify-between">
         <div><strong className="text-sm text-blue-800">🧪 {DEMO_CROWD_SIZE}명 미니룸 동작 테스트</strong><p className="text-[11px] text-blue-600">구성원 이름으로 미니룸 화면 테스트</p></div>
         <button type="button" onClick={()=>{setDemoCrowdProfiles(buildDemoCrowdProfiles(members,profiles));setCrowdTest(true);}} className="bg-blue-600 text-white font-bold rounded px-4 py-2.5 text-sm">{DEMO_CROWD_SIZE}명 테스트 시작</button>
@@ -2976,6 +2995,7 @@ function DiaryFeed({events,replyContext,profiles,pairs,isRevealed,title="다이�
 }
 function PhotoChatView({readOnly=false,isRevealed=false,posts,ready,onPost,onDelete,onError,myMemberId,isAdmin,profiles,limitCount,onMore}) {
   const [text,setText]=useState(''),[image,setImage]=useState(''),[processing,setProcessing]=useState(false),[busy,setBusy]=useState(false),[zoom,setZoom]=useState(null);
+  const [nameMode,setNameMode]=useState('nickname');
   const fileVersion=useRef(0);
   useEffect(()=>()=>{fileVersion.current++;},[]);
   const selectPhoto=async event=>{
@@ -2983,18 +3003,23 @@ function PhotoChatView({readOnly=false,isRevealed=false,posts,ready,onPost,onDel
     const version=++fileVersion.current;setProcessing(true);setImage('');
     try{const result=await preparePhoto(file);if(version===fileVersion.current)setImage(result);}catch(error){if(version===fileVersion.current)onError(error);}finally{if(version===fileVersion.current)setProcessing(false);}
   };
-  const send=async()=>{if(busy||processing)return;setBusy(true);try{if(await onPost(text,image)){setText('');setImage('');}}finally{setBusy(false);}};
+  const send=async()=>{if(busy||processing)return;setBusy(true);try{if(await onPost(text,image,nameMode)){setText('');setImage('');setNameMode('nickname');}}finally{setBusy(false);}};
   return <div className="flex flex-col min-h-full gap-3 pb-4">
-    <div className="flex items-end justify-between border-b border-dashed border-slate-300 pb-2"><div><h2 className="text-sm font-bold text-blue-700">📷 울장복 사진첩</h2><p className="text-[10px] text-slate-500 mt-1">미니미 별명으로 사진과 짧은 한마디를 함께 나눠요.</p><p className="mt-2 text-xs font-bold text-orange-700">본인이 누구인지 들키지 않도록 내용 작성에 유의하세요!</p></div></div>
+    <div className="flex items-end justify-between border-b border-dashed border-slate-300 pb-2"><div><h2 className="text-sm font-bold text-blue-700">📷 울장복 사진첩</h2><p className="text-[10px] text-slate-500 mt-1">사진과 짧은 한마디를 함께 나눠요.</p><p className="mt-2 text-xs font-bold text-orange-700">본인이 누구인지 들키지 않도록 내용 작성에 유의하세요!</p></div></div>
     {!readOnly&&<div className="border border-slate-300 bg-white p-3 rounded-sm">
       {image&&<div className="mb-2 bg-slate-50 p-2 border border-slate-200"><img src={image} alt="올릴 사진 미리보기" className="max-h-40 w-full object-contain"/><button onClick={()=>{fileVersion.current++;setImage('');}} className="text-[10px] text-red-500 mt-1">첨부 취소</button></div>}
+      {!isAdmin&&<label className="mb-2 flex items-center gap-2 text-xs font-bold text-slate-700">작성자 이름
+        <select value={nameMode} onChange={event=>setNameMode(event.target.value)} disabled={busy} className="rounded border border-slate-300 bg-white px-2 py-1.5 text-xs">
+          <option value="nickname">별명</option><option value="real">본명</option>
+        </select>
+      </label>}
       <textarea aria-label="사진첩 한마디" maxLength={500} value={text} onChange={e=>setText(e.target.value)} placeholder="사진과 함께 짧은 한마디를 남겨보세요!" className="w-full min-h-[66px] border border-slate-300 bg-slate-50 p-2 text-xs outline-none focus:border-blue-400 rounded-sm"/>
       <div className="flex justify-between items-center gap-2 mt-2"><label className="text-xs border border-slate-300 px-2 py-1.5 text-slate-600 bg-slate-50 cursor-pointer rounded-sm">{processing?'사진 준비 중…':'📷 사진 첨부'}<input type="file" accept="image/*" aria-label="사진 선택" onChange={selectPhoto} disabled={processing||busy} className="hidden"/></label><span className="text-[10px] text-slate-400 ml-auto">{text.length}/500</span><button disabled={busy||processing||(!image&&!text.trim())} onClick={send} className="text-xs font-bold px-4 py-1.5 bg-blue-500 border border-blue-700 text-white disabled:opacity-40 rounded-sm">{busy?'올리는 중…':'올리기'}</button></div>
     </div>}
     {!ready?<div className="text-xs text-center text-slate-400 py-8">사진첩을 불러오는 중이에요…</div>:posts.length===0?<div className="text-xs text-center text-slate-400 py-10 border border-dashed border-slate-300 bg-white">첫 사진과 한마디를 남겨주세요!</div>:<div className="space-y-3" aria-label="사진첩 대화 목록">{posts.map(post=>{
       const own=!readOnly&&post.memberId===myMemberId;
       const [realName,profile]=Object.entries(profiles||{}).find(([,p])=>p._memberId===post.memberId)||[];
-      const writerLabel=isRevealed&&realName&&realName!==post.nickname?`${post.nickname} (${realName})`:post.nickname;
+      const writerLabel=post.realName||(isRevealed&&realName&&realName!==post.nickname?`${post.nickname} (${realName})`:post.nickname);
       return <article key={post.id} className={`flex gap-2 ${own?'flex-row-reverse':''}`} data-photo-id={post.id}>
         <PixelCharacter avatar={profile?.avatar||'mini-01'} className="photo-chat-avatar"/>
         <div className={`max-w-[88%] sm:max-w-[75%] min-w-0 border p-2.5 rounded ${own?'bg-blue-50 border-blue-200':'bg-white border-slate-300'}`}>
