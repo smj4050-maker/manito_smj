@@ -5,7 +5,7 @@ import { AVATAR_ATLASES } from './avatars.js';
 import React, { useState, useEffect, useRef } from 'react';
 import { initializeApp, getApps } from 'firebase/app';
 import { getAuth, signInAnonymously, signInWithEmailAndPassword, createUserWithEmailAndPassword, linkWithCredential, EmailAuthProvider, onAuthStateChanged, signOut } from 'firebase/auth';
-import { getFirestore, doc, collection, query, orderBy, limit, onSnapshot, getDocsFromServer, startAfter, getDoc, getDocFromServer, runTransaction, setDoc, deleteDoc, writeBatch, serverTimestamp } from 'firebase/firestore';
+import { getFirestore, doc, collection, query, where, orderBy, limit, onSnapshot, getDocsFromServer, startAfter, getDoc, getDocFromServer, runTransaction, setDoc, deleteDoc, writeBatch, serverTimestamp } from 'firebase/firestore';
 import { Gift, MessageCircle, Snowflake, Users, ArrowRight, AlertCircle, LogOut, Music, Heart, Settings, Lock, Plus, Trash2, Edit2 } from 'lucide-react';
 
 // 관리자 비밀번호나 직원 참여 링크는 소스 코드에 저장하지 않습니다.
@@ -435,7 +435,7 @@ export default function App() {
       setLatestPhotoAt(latest?.data().createdAt?.toMillis?.()||0);
     },()=>setLatestPhotoAt(0));
   },[user?.uid,isAdmin,isLoggedIn]);
-  const latestGuestAt=events.reduce((latest,event)=>Math.max(latest,event.timestamp||0),0);
+  const [latestGuestAt,setLatestGuestAt]=useState(0);
   const latestVisiblePhotoAt=photoPosts.reduce((latest,post)=>Math.max(latest,post.createdAt||0),0);
   useEffect(()=>{
     if(!readReady || (!isAdmin&&!isLoggedIn) || !['photos','guestbook'].includes(activeTab))return;
@@ -456,12 +456,22 @@ export default function App() {
   },[user?.uid,isAdmin,isLoggedIn,activeTab,photoLimit,presentationOpen]);
 
   useEffect(() => {
-    setEvents([]);
+    setLatestGuestAt(0);
     if (!roundId || (!isAdmin && !isLoggedIn)) return;
-    return onSnapshot(query(eventsCollection(roundId), orderBy('timestamp', 'desc'), limit(300)), snapshot => {
-      setEvents(snapshot.docs.map(item => { const event = item.data(); return { ...event, id: item.id, timestamp: event.timestamp?.toMillis?.() || 0 }; }));
-    }, fail);
+    return onSnapshot(query(eventsCollection(roundId), orderBy('timestamp', 'desc'), limit(1)), snapshot => {
+      setLatestGuestAt(snapshot.docs[0]?.data().timestamp?.toMillis?.() || 0);
+    }, () => setLatestGuestAt(0));
   }, [user?.uid, isAdmin, isLoggedIn, roundId]);
+
+  useEffect(() => {
+    setEvents([]);
+    if (!roundId || !isLoggedIn || !assignment?.memberId || !assignment.targetId) return;
+    const targets = [...new Set([assignment.memberId, assignment.targetId])];
+    return onSnapshot(query(eventsCollection(roundId), where('targetId', 'in', targets), limit(300)), snapshot => {
+      setEvents(snapshot.docs.map(item => { const event = item.data(); return { ...event, id: item.id, timestamp: event.timestamp?.toMillis?.() || 0 }; })
+        .sort((a,b)=>b.timestamp-a.timestamp));
+    }, fail);
+  }, [user?.uid, isLoggedIn, roundId, assignment?.memberId, assignment?.targetId]);
 
   useEffect(() => {
     setRevealedPairs({});
@@ -1080,7 +1090,7 @@ export default function App() {
               />
             )}
             {((isAdmin&&!presentationOpen)||viewState==='dashboard')&&activeTab==='photos'&&<PhotoChatView isRevealed={publicConfig.isRevealed} posts={photoPosts} ready={photosReady} onPost={handlePhotoPost} onDelete={handlePhotoDelete} onError={fail} myMemberId={assignment?.memberId||'admin'} isAdmin={isAdmin} profiles={visibleProfiles} limitCount={photoLimit} onMore={()=>setPhotoLimit(value=>Math.min(150,value+30))}/>}
-            {((isAdmin&&!presentationOpen)||viewState==='dashboard')&&activeTab==='guestbook'&&<GuestbookView key={guestbookIncoming?'incoming':'all'} initialMineOnly={guestbookIncoming} events={visibleEvents} profiles={visibleProfiles} pairs={config.pairs} isRevealed={config.isRevealed} myName={myName} replyContext={!isAdmin&&isLoggedIn?{roundId,memberId:assignment.memberId,ownTargetId:assignment.targetId,ownNickname:profiles[myName]?.nickname}:null} onWrite={isAdmin?null:()=>setShowMessageModal(true)}/>}
+            {((isAdmin&&!presentationOpen)||viewState==='dashboard')&&activeTab==='guestbook'&&<PresentationFeed key={`${roundId}:${guestbookIncoming?'incoming':'all'}`} kind="guestbook" roundId={roundId} initialMineOnly={guestbookIncoming} mineEvents={visibleEvents} profiles={visibleProfiles} pairs={config.pairs} revealed={config.isRevealed} myName={myName} replyContext={!isAdmin&&isLoggedIn?{roundId,memberId:assignment.memberId,ownTargetId:assignment.targetId,ownNickname:profiles[myName]?.nickname}:null} onWrite={isAdmin?null:()=>setShowMessageModal(true)}/>}
           </main>
 
         </div>
@@ -1781,14 +1791,14 @@ function PresentationView({profiles,treePosts,onTreeDelete,roundId,hasDraw,revea
   </section>;
 }
 
-function PresentationFeed({kind,roundId,profiles,revealed,pairs}) {
+function PresentationFeed({kind,roundId,profiles,revealed,pairs,mineEvents,myName,onWrite,replyContext,initialMineOnly}) {
   const [posts,setPosts]=useState([]);
   const [cursor,setCursor]=useState(null);
   const [ready,setReady]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const isPhoto=kind==='photos';
-  const pageSize=30;
+  const pageSize=isPhoto?30:20;
   const feed=()=>isPhoto?photosCollection():eventsCollection(roundId);
   const orderedField=isPhoto?'createdAt':'timestamp';
   const readPosts=snapshot=>snapshot.docs.map(item=>{
@@ -1828,7 +1838,7 @@ function PresentationFeed({kind,roundId,profiles,revealed,pairs}) {
   return <>
     {error&&<p role="alert" className="py-2 text-sm text-red-700">{error}</p>}
     {isPhoto?<PhotoChatView readOnly isRevealed={revealed} posts={posts} ready={ready} profiles={profiles}/>:
-      ready?<GuestbookView events={posts} profiles={profiles} isRevealed={revealed} pairs={pairs}/>:
+      ready?<GuestbookView events={myName || onWrite || mineEvents ? posts.filter(event=>event.type!=='visit' && event.roundId===roundId) : posts} mineEvents={mineEvents} profiles={profiles} isRevealed={revealed} pairs={pairs} myName={myName} onWrite={onWrite} replyContext={replyContext} initialMineOnly={initialMineOnly}/>:
         <p role="status">방명록을 불러오는 중…</p>}
     {cursor&&<button type="button" onClick={loadOlder} disabled={busy} className="w-full rounded border bg-white py-2 text-sm text-blue-700">
       {busy?'불러오는 중…':'이전 글 더 보기'}
@@ -3103,9 +3113,9 @@ function ReplyThread({roundId,eventId,role}) {
   </form>;
 }
 
-function GuestbookView({events,profiles,pairs,isRevealed,myName,onWrite,replyContext,initialMineOnly=false}) {
+function GuestbookView({events,mineEvents,profiles,pairs,isRevealed,myName,onWrite,replyContext,initialMineOnly=false}) {
   const [mineOnly,setMineOnly]=useState(initialMineOnly);
-  const messages=events.filter(event=>!mineOnly||currentEventTarget(event, profiles)===myName);
+  const messages=mineOnly ? (mineEvents || events).filter(event=>currentEventTarget(event, profiles)===myName) : events;
   return <div className="flex flex-col min-h-full gap-3 pb-4"><div className="flex justify-between items-center border-b border-dashed border-slate-300 pb-2"><h2 className="text-sm font-bold text-blue-700">💌 울장복 방명록</h2>{onWrite&&<button onClick={onWrite} className="text-xs bg-blue-500 text-white border border-blue-700 px-3 py-1.5">일촌평 쓰기</button>}</div><p className="text-[10px] text-slate-500">나에게 온 마니또의 한마디와 다녀간 소식을 확인해보세요.</p>{myName&&<div className="flex gap-1" role="group" aria-label="방명록 보기 필터"><button onClick={()=>setMineOnly(false)} aria-pressed={!mineOnly} className={`text-xs px-3 py-1.5 border ${!mineOnly?'bg-blue-50 border-blue-400 text-blue-700 font-bold':'bg-white border-slate-300 text-slate-500'}`}>전체 글</button><button onClick={()=>setMineOnly(true)} aria-pressed={mineOnly} className={`text-xs px-3 py-1.5 border ${mineOnly?'bg-blue-50 border-blue-400 text-blue-700 font-bold':'bg-white border-slate-300 text-slate-500'}`}>내 마니또 소식</button></div>}<DiaryFeed replyContext={replyContext} events={messages} profiles={profiles} pairs={pairs} isRevealed={isRevealed} title={mineOnly?'내게 남긴 마니또 소식':'우리의 방명록과 활동 소식'} emptyText={mineOnly?'아직 내게 남긴 소식이 없어요.':'아직 방명록이 비어있어요.'}/></div>;
 }
 
