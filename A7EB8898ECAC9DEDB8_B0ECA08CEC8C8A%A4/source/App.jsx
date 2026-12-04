@@ -565,7 +565,30 @@ export default function App() {
   const handleResetPin = id => runAction('admin', async () => {
     const member = members.find(m => m.id === id);
     if (!member || !window.confirm(`${member.name}님의 번호를 초기화할까요? 기존 번호는 사용할 수 없고, 공통 주소에서 새 번호를 등록해야 합니다.`)) return false;
-    await saveMembers(members, id);
+    const [replacement] = await normalizeMembers([member], [member], member.id);
+    await runTransaction(db, async tx => {
+      const roster = dataDoc('settings_members');
+      const login = loginDoc(member.nameKey || replacement.nameKey);
+      const invite = inviteDoc(member.inviteId);
+      const [rosterSnap, configSnap, loginSnap, inviteSnap] = await Promise.all([
+        tx.get(roster), tx.get(dataDoc('settings_config')), tx.get(login), tx.get(invite),
+      ]);
+      const list = rosterSnap.data()?.list || [];
+      const current = list.find(item => item.id === member.id);
+      const assignment = inviteSnap.data();
+      const config = configSnap.data();
+      if (!current || rosterFingerprint([current]) !== rosterFingerprint([member])
+        || !assignment?.active || assignment.memberId !== member.id || (config?.roundId || '') !== roundId
+        || (config?.hasDraw && (assignment.roundId !== roundId || !assignment.targetId))) {
+        throw new Error('구성원 또는 배정 정보가 변경됐어요. 새로고침 후 다시 시도해주세요.');
+      }
+      const owner = loginSnap.data()?.ownerUid;
+      tx.update(invite, { active: false });
+      tx.set(inviteDoc(replacement.inviteId), assignment);
+      tx.set(login, { name: member.name, memberId: member.id, inviteId: replacement.inviteId, email: replacement.loginEmail, ownerUid: '' });
+      if (owner) tx.delete(accountDoc(owner));
+      tx.update(roster, { list: list.map(item => item.id === member.id ? replacement : item) });
+    });
     showModal('번호 초기화', `${member.name}님이 공통 주소에서 '처음 등록'을 눌러 새 번호를 정하면 됩니다. 배정과 활동 내역은 유지됩니다.`);
   }, true);
   const handleResetMinime=id=>runAction('admin',async()=>{
