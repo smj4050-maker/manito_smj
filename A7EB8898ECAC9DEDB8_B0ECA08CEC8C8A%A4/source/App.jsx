@@ -1815,9 +1815,11 @@ function PresentationFeed({kind,roundId,profiles,revealed,pairs,mineEvents,myNam
   },[isPhoto,roundId]);
   useEffect(()=>{
     if(!isPhoto&&!roundId){setReady(true);return;}
-    return onSnapshot(query(feed(),orderBy(orderedField,'desc'),limit(querySize)),{includeMetadataChanges:!isPhoto},snapshot=>{
-      if(!isPhoto&&(snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites))return;
-      if(!isPhoto)setError('');
+    const timeout=isPhoto?null:setTimeout(()=>setError('방명록 연결이 지연되고 있어요.'),8000);
+    const unsubscribe=onSnapshot(query(feed(),orderBy(orderedField,'desc'),limit(querySize)),{includeMetadataChanges:!isPhoto},snapshot=>{
+      const confirmed=!snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites;
+      if(!isPhoto&&!confirmed&&snapshot.empty)return;
+      if(!isPhoto&&confirmed){clearTimeout(timeout);setError('');}
       const fresh=readPosts(snapshot);
       const previous=latest.current;
       latest.current=fresh;
@@ -1828,9 +1830,10 @@ function PresentationFeed({kind,roundId,profiles,revealed,pairs,mineEvents,myNam
         if(fresh.length<pageSize)for(const change of snapshot.docChanges())if(change.type==='removed')merged.delete(change.doc.id);
         return [...merged.values()].sort((a,b)=>b[orderedField]-a[orderedField]);
       });
-      if(!loadedOlder.current)setCursor((isPhoto?snapshot.size===pageSize:snapshot.size>pageSize)?snapshot.docs[pageSize-1]:null);
+      if(!loadedOlder.current&&(isPhoto||confirmed))setCursor((isPhoto?snapshot.size===pageSize:snapshot.size>pageSize)?snapshot.docs[pageSize-1]:null);
       setReady(true);
-    },()=>{setError('글을 불러오지 못했어요. 탭을 다시 열어주세요.');setReady(true);});
+    },()=>{clearTimeout(timeout);setError('글을 불러오지 못했어요.');setReady(true);});
+    return ()=>{clearTimeout(timeout);unsubscribe();};
   },[kind,roundId,retry]);
   const loadOlder=async()=>{
     if(!cursor||busy)return;
@@ -1847,7 +1850,7 @@ function PresentationFeed({kind,roundId,profiles,revealed,pairs,mineEvents,myNam
     {!isPhoto&&<div ref={guestbookTop}/>}
     {error&&<p role="alert" className="py-2 text-sm text-red-700">{error}{!isPhoto&&!cursor&&<button type="button" className="ml-2 underline" onClick={()=>{setError('');setReady(false);setRetry(value=>value+1);}}>다시 불러오기</button>}</p>}
     {isPhoto?<PhotoChatView readOnly isRevealed={revealed} posts={posts} ready={ready} profiles={profiles}/>:
-      ready?<GuestbookView events={myName || onWrite || mineEvents ? posts.filter(event=>event.type!=='visit' && (!event.roundId || event.roundId===roundId)) : posts} mineEvents={mineEvents} profiles={profiles} isRevealed={revealed} pairs={pairs} myName={myName} onWrite={onWrite} replyContext={replyContext} initialMineOnly={initialMineOnly}/>:
+      ready?<div className="shrink-0"><GuestbookView events={myName || onWrite || mineEvents ? posts.filter(event=>event.type!=='visit' && (!event.roundId || event.roundId===roundId)) : posts} mineEvents={mineEvents} profiles={profiles} isRevealed={revealed} pairs={pairs} myName={myName} onWrite={onWrite} replyContext={replyContext} initialMineOnly={initialMineOnly}/></div>:
         <p role="status">방명록을 불러오는 중…</p>}
     {cursor&&<button type="button" onClick={loadOlder} disabled={busy} className={`w-full rounded border bg-white py-2 text-sm text-blue-700 ${isPhoto?'':'shrink-0'}`}>
       {busy?'불러오는 중…':'이전 글 더 보기'}
