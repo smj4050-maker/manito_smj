@@ -1797,19 +1797,27 @@ function PresentationFeed({kind,roundId,profiles,revealed,pairs,mineEvents,myNam
   const [ready,setReady]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
+  const [retry,setRetry]=useState(0);
+  const guestbookTop=useRef(null);
   const isPhoto=kind==='photos';
   const pageSize=isPhoto?30:20;
+  const querySize=isPhoto?pageSize:pageSize+1;
   const feed=()=>isPhoto?photosCollection():eventsCollection(roundId);
   const orderedField=isPhoto?'createdAt':'timestamp';
-  const readPosts=snapshot=>snapshot.docs.map(item=>{
+  const readPosts=snapshot=>snapshot.docs.slice(0,pageSize).map(item=>{
     const data=item.data({serverTimestamps:'estimate'});
     return {...data,id:item.id,[orderedField]:data[orderedField]?.toMillis?.()||0};
   });
   const latest=useRef([]);
   const loadedOlder=useRef(false);
   useEffect(()=>{
+    if(!isPhoto){const scroll=guestbookTop.current?.closest('main');if(scroll)scroll.scrollTop=0;}
+  },[isPhoto,roundId]);
+  useEffect(()=>{
     if(!isPhoto&&!roundId){setReady(true);return;}
-    return onSnapshot(query(feed(),orderBy(orderedField,'desc'),limit(pageSize)),snapshot=>{
+    return onSnapshot(query(feed(),orderBy(orderedField,'desc'),limit(querySize)),{includeMetadataChanges:!isPhoto},snapshot=>{
+      if(!isPhoto&&(snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites))return;
+      if(!isPhoto)setError('');
       const fresh=readPosts(snapshot);
       const previous=latest.current;
       latest.current=fresh;
@@ -1820,27 +1828,28 @@ function PresentationFeed({kind,roundId,profiles,revealed,pairs,mineEvents,myNam
         if(fresh.length<pageSize)for(const change of snapshot.docChanges())if(change.type==='removed')merged.delete(change.doc.id);
         return [...merged.values()].sort((a,b)=>b[orderedField]-a[orderedField]);
       });
-      if(!loadedOlder.current)setCursor(snapshot.size===pageSize?snapshot.docs.at(-1):null);
+      if(!loadedOlder.current)setCursor((isPhoto?snapshot.size===pageSize:snapshot.size>pageSize)?snapshot.docs[pageSize-1]:null);
       setReady(true);
     },()=>{setError('글을 불러오지 못했어요. 탭을 다시 열어주세요.');setReady(true);});
-  },[kind,roundId]);
+  },[kind,roundId,retry]);
   const loadOlder=async()=>{
     if(!cursor||busy)return;
     loadedOlder.current=true;
     setBusy(true);setError('');
     try{
-      const snapshot=await getDocsFromServer(query(feed(),orderBy(orderedField,'desc'),startAfter(cursor),limit(pageSize)));
+      const snapshot=await getDocsFromServer(query(feed(),orderBy(orderedField,'desc'),startAfter(cursor),limit(querySize)));
       setPosts(items=>[...new Map([...items,...readPosts(snapshot)].map(post=>[post.id,post])).values()]);
-      setCursor(snapshot.size===pageSize?snapshot.docs.at(-1):null);
+      setCursor((isPhoto?snapshot.size===pageSize:snapshot.size>pageSize)?snapshot.docs[pageSize-1]:null);
     }catch{setError('이전 글을 불러오지 못했어요. 다시 눌러주세요.');}
     finally{setBusy(false);}
   };
   return <>
-    {error&&<p role="alert" className="py-2 text-sm text-red-700">{error}</p>}
+    {!isPhoto&&<div ref={guestbookTop}/>}
+    {error&&<p role="alert" className="py-2 text-sm text-red-700">{error}{!isPhoto&&!cursor&&<button type="button" className="ml-2 underline" onClick={()=>{setError('');setReady(false);setRetry(value=>value+1);}}>다시 불러오기</button>}</p>}
     {isPhoto?<PhotoChatView readOnly isRevealed={revealed} posts={posts} ready={ready} profiles={profiles}/>:
-      ready?<GuestbookView events={myName || onWrite || mineEvents ? posts.filter(event=>event.type!=='visit' && event.roundId===roundId) : posts} mineEvents={mineEvents} profiles={profiles} isRevealed={revealed} pairs={pairs} myName={myName} onWrite={onWrite} replyContext={replyContext} initialMineOnly={initialMineOnly}/>:
+      ready?<GuestbookView events={myName || onWrite || mineEvents ? posts.filter(event=>event.type!=='visit' && (!event.roundId || event.roundId===roundId)) : posts} mineEvents={mineEvents} profiles={profiles} isRevealed={revealed} pairs={pairs} myName={myName} onWrite={onWrite} replyContext={replyContext} initialMineOnly={initialMineOnly}/>:
         <p role="status">방명록을 불러오는 중…</p>}
-    {cursor&&<button type="button" onClick={loadOlder} disabled={busy} className="w-full rounded border bg-white py-2 text-sm text-blue-700">
+    {cursor&&<button type="button" onClick={loadOlder} disabled={busy} className={`w-full rounded border bg-white py-2 text-sm text-blue-700 ${isPhoto?'':'shrink-0'}`}>
       {busy?'불러오는 중…':'이전 글 더 보기'}
     </button>}
   </>;
