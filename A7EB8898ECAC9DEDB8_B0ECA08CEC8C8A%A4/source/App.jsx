@@ -1075,7 +1075,7 @@ export default function App() {
                 </button>
               </div>
             )}
-            {isAdmin&&presentationOpen&&<PresentationView profiles={visibleProfiles} treePosts={treePosts} onTreeDelete={handleTreeDelete}
+            {isAdmin&&presentationOpen&&<PresentationView profiles={visibleProfiles} treePosts={treePosts} onTreeDelete={handleTreeDelete} onPhotoNameChange={handlePhotoNameChange}
               roundId={roundId}
               hasDraw={publicConfig.hasDraw} revealed={publicConfig.isRevealed}
               pairs={publicConfig.isRevealed?revealedPairs:null} onToggleReveal={toggleReveal}
@@ -1766,7 +1766,7 @@ function ProfileSetupView({onSetup,initialProfile,onCancel}) {
     </div>
   </div>;
 }
-function PresentationView({profiles,treePosts,onTreeDelete,roundId,hasDraw,revealed,pairs,onToggleReveal,activeTab}) {
+function PresentationView({profiles,treePosts,onTreeDelete,onPhotoNameChange,roundId,hasDraw,revealed,pairs,onToggleReveal,activeTab}) {
   const [showResults,setShowResults]=useState(false);
   useEffect(()=>setShowResults(false),[activeTab]);
   const tab=showResults&&revealed?'results':activeTab;
@@ -1789,7 +1789,7 @@ function PresentationView({profiles,treePosts,onTreeDelete,roundId,hasDraw,revea
     </div>
     <div className="presentation-body w-full">
       {tab==='home'&&<ChristmasMiniroom profiles={profiles} treePosts={treePosts} onTreeDelete={onTreeDelete} manageTree demoMode desktopTerraces revealNames={revealed}/>}
-      {tab==='photos'&&<PresentationFeed key="photos" kind="photos" roundId={roundId} profiles={profiles} revealed={revealed}/>}
+      {tab==='photos'&&<PresentationFeed key="photos" kind="photos" roundId={roundId} profiles={profiles} revealed={revealed} onPhotoNameChange={onPhotoNameChange}/>}
       {tab==='results'&&revealed&&<div className="rounded-xl border bg-white p-5">
         <h3 className="mb-4 text-center text-2xl font-bold">마니또 배정표</h3>
         <ul aria-label="왼쪽 사람은 오른쪽 사람의 마니또" className="grid grid-cols-1 gap-2 md:grid-cols-2">
@@ -1804,7 +1804,7 @@ function PresentationView({profiles,treePosts,onTreeDelete,roundId,hasDraw,revea
   </section>;
 }
 
-function PresentationFeed({kind,roundId,profiles,revealed,pairs,mineEvents,myName,onWrite,replyContext,initialMineOnly}) {
+function PresentationFeed({kind,roundId,profiles,revealed,pairs,onPhotoNameChange,mineEvents,myName,onWrite,replyContext,initialMineOnly}) {
   const [posts,setPosts]=useState([]);
   const [cursor,setCursor]=useState(null);
   const [ready,setReady]=useState(false);
@@ -1862,7 +1862,13 @@ function PresentationFeed({kind,roundId,profiles,revealed,pairs,mineEvents,myNam
   return <>
     {!isPhoto&&<div ref={guestbookTop}/>}
     {error&&<p role="alert" className="py-2 text-sm text-red-700">{error}{!isPhoto&&!cursor&&<button type="button" className="ml-2 underline" onClick={()=>{setError('');setReady(false);setRetry(value=>value+1);}}>다시 불러오기</button>}</p>}
-    {isPhoto?<PhotoChatView readOnly isRevealed={revealed} posts={posts} ready={ready} profiles={profiles}/>:
+    {isPhoto?<PhotoChatView readOnly isAdmin={!!onPhotoNameChange} onChangeName={onPhotoNameChange && (async (post,realName)=>{
+      if (!await onPhotoNameChange(post,realName)) return false;
+      const update = item => item.id === post.id ? {...item,realName} : item;
+      latest.current=latest.current.map(update);
+      setPosts(items=>items.map(update));
+      return true;
+    })} isRevealed={revealed} posts={posts} ready={ready} profiles={profiles}/>:
       ready?<div className="shrink-0"><GuestbookView events={myName || onWrite || mineEvents ? posts.filter(event=>event.type!=='visit' && (!event.roundId || event.roundId===roundId)) : posts} mineEvents={mineEvents} profiles={profiles} isRevealed={revealed} pairs={pairs} myName={myName} onWrite={onWrite} replyContext={replyContext} initialMineOnly={initialMineOnly}/></div>:
         <p role="status">방명록을 불러오는 중…</p>}
     {cursor&&<button type="button" onClick={loadOlder} disabled={busy} className={`w-full rounded border bg-white py-2 text-sm text-blue-700 ${isPhoto?'':'shrink-0'}`}>
@@ -3054,6 +3060,14 @@ function DiaryFeed({events,replyContext,profiles,pairs,isRevealed,title="다이�
 function PhotoChatView({readOnly=false,isRevealed=false,posts,ready,onPost,onDelete,onChangeName,onError,myMemberId,isAdmin,profiles,limitCount,onMore}) {
   const [text,setText]=useState(''),[image,setImage]=useState(''),[processing,setProcessing]=useState(false),[busy,setBusy]=useState(false),[zoom,setZoom]=useState(null);
   const [nameMode,setNameMode]=useState('nickname');
+  const [editingPhotoId,setEditingPhotoId]=useState(null);
+  const [savingPhotoName,setSavingPhotoName]=useState(false);
+  const savePhotoName=async (post,name)=>{
+    if(savingPhotoName)return;
+    setSavingPhotoName(true);
+    try{if(await onChangeName(post,name))setEditingPhotoId(null);}
+    finally{setSavingPhotoName(false);}
+  };
   const fileVersion=useRef(0);
   useEffect(()=>()=>{fileVersion.current++;},[]);
   const selectPhoto=async event=>{
@@ -3090,11 +3104,14 @@ function PhotoChatView({readOnly=false,isRevealed=false,posts,ready,onPost,onDel
           <div className="flex items-center gap-3 justify-between mb-1.5"><strong className="text-[11px] text-slate-700">{writerLabel}</strong><span className="text-[9px] text-slate-400 whitespace-nowrap">{post.createdAt?new Date(post.createdAt).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Seoul'}):'전송 중'}</span></div>
           {post.image&&<button type="button" onClick={()=>setZoom(post)} aria-label="사진 크게 보기" className="block mb-2 max-w-full"><img src={post.image} alt={post.text||`${post.nickname}님의 사진`} loading="lazy" decoding="async" className="max-h-72 max-w-full w-auto object-contain rounded-sm"/></button>}
           {post.text&&<p className="text-xs text-slate-700 whitespace-pre-wrap break-words leading-relaxed">{post.text}</p>}
-          {!readOnly&&isAdmin&&onChangeName&&post.memberId!=='admin'&&(post.realName||realName)&&
-            <button type="button" onClick={()=>onChangeName(post,post.realName?'':realName)}
-              className="mr-3 mt-2 rounded border border-slate-300 px-2 py-1 text-xs text-blue-700">
-              {post.realName?'별명으로 표시':'본명으로 표시'}
-            </button>}
+          {isAdmin&&onChangeName&&post.memberId!=='admin'&&(
+            editingPhotoId===post.id ? <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="작성자 이름 수정">
+              <button type="button" disabled={savingPhotoName} onClick={()=>savePhotoName(post,'')} className="rounded border bg-white px-2 py-1 text-xs">별명</button>
+              <button type="button" disabled={savingPhotoName||!realName} onClick={()=>savePhotoName(post,realName)} className="rounded border bg-white px-2 py-1 text-xs disabled:opacity-40">본명</button>
+              <button type="button" disabled={savingPhotoName} onClick={()=>setEditingPhotoId(null)} className="px-2 py-1 text-xs text-slate-600">취소</button>
+            </div> : <button type="button" disabled={savingPhotoName} onClick={()=>setEditingPhotoId(post.id)}
+              className="mr-3 mt-2 rounded border border-slate-300 px-2 py-1 text-xs text-blue-700">수정</button>
+          )}
           {!readOnly&&(own||isAdmin)&&<button type="button" onClick={()=>onDelete(post)} aria-label={`${post.nickname} 사진첩 글 삭제`} className="text-[10px] text-slate-400 hover:text-red-500 mt-2">삭제</button>}
         </div>
       </article>;
