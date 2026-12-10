@@ -942,6 +942,19 @@ export default function App() {
     await setDoc(doc(photosCollection(),id),{id,uid:user.uid,memberId:isAdmin?'admin':assignment.memberId,nickname,
       ...(useRealName ? { realName: displayName } : {}),text:clean,image:image||'',createdAt:serverTimestamp()});
   });
+  const handlePhotoNameChange = (post, realName) => runAction('photo-name-change', async () => {
+    const label = realName || post.nickname;
+    if (!window.confirm(`이 글의 작성자 표시를 “${label}”으로 바꿀까요?`)) return false;
+    const ref = doc(photosCollection(), post.id);
+    await runTransaction(db, async transaction => {
+      const latest = await transaction.get(ref);
+      if (!latest.exists() || latest.data().memberId !== post.memberId) {
+        throw new Error('게시글이 변경됐어요. 목록을 다시 확인해주세요.');
+      }
+      transaction.update(ref, { realName });
+    });
+  }, true);
+
   const handlePhotoDelete = post => runAction('photo-delete',async()=>{
     if(!isAdmin)requireParticipant(publicConfig);
     if(!isAdmin&&post.memberId!==assignment.memberId)throw new Error('본인이 올린 글만 삭제할 수 있습니다.');
@@ -1089,7 +1102,7 @@ export default function App() {
                 onGiftSubmit={handleGiftSubmit}
               />
             )}
-            {((isAdmin&&!presentationOpen)||viewState==='dashboard')&&activeTab==='photos'&&<PhotoChatView isRevealed={publicConfig.isRevealed} posts={photoPosts} ready={photosReady} onPost={handlePhotoPost} onDelete={handlePhotoDelete} onError={fail} myMemberId={assignment?.memberId||'admin'} isAdmin={isAdmin} profiles={visibleProfiles} limitCount={photoLimit} onMore={()=>setPhotoLimit(value=>Math.min(150,value+30))}/>}
+            {((isAdmin&&!presentationOpen)||viewState==='dashboard')&&activeTab==='photos'&&<PhotoChatView isRevealed={publicConfig.isRevealed} posts={photoPosts} ready={photosReady} onPost={handlePhotoPost} onDelete={handlePhotoDelete} onChangeName={handlePhotoNameChange} onError={fail} myMemberId={assignment?.memberId||'admin'} isAdmin={isAdmin} profiles={visibleProfiles} limitCount={photoLimit} onMore={()=>setPhotoLimit(value=>Math.min(150,value+30))}/>}
             {((isAdmin&&!presentationOpen)||viewState==='dashboard')&&activeTab==='guestbook'&&<PresentationFeed key={`${roundId}:${guestbookIncoming?'incoming':'all'}`} kind="guestbook" roundId={roundId} initialMineOnly={guestbookIncoming} mineEvents={visibleEvents} profiles={visibleProfiles} pairs={config.pairs} revealed={config.isRevealed} myName={myName} replyContext={!isAdmin&&isLoggedIn?{roundId,memberId:assignment.memberId,ownTargetId:assignment.targetId,ownNickname:profiles[myName]?.nickname}:null} onWrite={isAdmin?null:()=>setShowMessageModal(true)}/>}
           </main>
 
@@ -3038,7 +3051,7 @@ function DiaryFeed({events,replyContext,profiles,pairs,isRevealed,title="다이�
       </div>
   );
 }
-function PhotoChatView({readOnly=false,isRevealed=false,posts,ready,onPost,onDelete,onError,myMemberId,isAdmin,profiles,limitCount,onMore}) {
+function PhotoChatView({readOnly=false,isRevealed=false,posts,ready,onPost,onDelete,onChangeName,onError,myMemberId,isAdmin,profiles,limitCount,onMore}) {
   const [text,setText]=useState(''),[image,setImage]=useState(''),[processing,setProcessing]=useState(false),[busy,setBusy]=useState(false),[zoom,setZoom]=useState(null);
   const [nameMode,setNameMode]=useState('nickname');
   const fileVersion=useRef(0);
@@ -3071,6 +3084,11 @@ function PhotoChatView({readOnly=false,isRevealed=false,posts,ready,onPost,onDel
           <div className="flex items-center gap-3 justify-between mb-1.5"><strong className="text-[11px] text-slate-700">{writerLabel}</strong><span className="text-[9px] text-slate-400 whitespace-nowrap">{post.createdAt?new Date(post.createdAt).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Seoul'}):'전송 중'}</span></div>
           {post.image&&<button type="button" onClick={()=>setZoom(post)} aria-label="사진 크게 보기" className="block mb-2 max-w-full"><img src={post.image} alt={post.text||`${post.nickname}님의 사진`} loading="lazy" decoding="async" className="max-h-72 max-w-full w-auto object-contain rounded-sm"/></button>}
           {post.text&&<p className="text-xs text-slate-700 whitespace-pre-wrap break-words leading-relaxed">{post.text}</p>}
+          {!readOnly&&isAdmin&&onChangeName&&post.memberId!=='admin'&&(post.realName||realName)&&
+            <button type="button" onClick={()=>onChangeName(post,post.realName?'':realName)}
+              className="mr-3 mt-2 rounded border border-slate-300 px-2 py-1 text-xs text-blue-700">
+              {post.realName?'별명으로 표시':'본명으로 표시'}
+            </button>}
           {!readOnly&&(own||isAdmin)&&<button type="button" onClick={()=>onDelete(post)} aria-label={`${post.nickname} 사진첩 글 삭제`} className="text-[10px] text-slate-400 hover:text-red-500 mt-2">삭제</button>}
         </div>
       </article>;
