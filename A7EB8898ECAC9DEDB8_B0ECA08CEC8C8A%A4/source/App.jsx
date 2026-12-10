@@ -2915,6 +2915,12 @@ function DashboardView({ myName, myMemberId,incomingReadAt,onOpenIncoming,treePo
   const myProfile = profiles?.[myName] || { nickname: myName, avatar: '🎅' };
   const targetProfile = profiles?.[target] || { avatar: '👤' };
   const [giftEnabled,setGiftEnabled]=useState(giftOpens);
+  const [giftDay,setGiftDay]=useState(koreaDay);
+  useEffect(()=>{
+    const timer=setInterval(()=>setGiftDay(koreaDay()),30000);
+    return ()=>clearInterval(timer);
+  },[]);
+  const daysUntilGift=Date.UTC(2026,11,23)/86400000-giftDay;
   useEffect(()=>{const timer=setInterval(()=>setGiftEnabled(giftOpens()),30000);return()=>clearInterval(timer);},[]);
 
   return (
@@ -2929,6 +2935,9 @@ function DashboardView({ myName, myMemberId,incomingReadAt,onOpenIncoming,treePo
       <div className="border border-slate-300 bg-white p-3 shrink-0">
         <div className="text-[10px] font-bold text-blue-600 mb-1 flex items-center">
           <Heart size={10} className="mr-1 fill-blue-600" /> 내가 챙길 사람
+          <span className="ml-2 rounded border border-amber-300 bg-amber-50 px-2 py-1 text-xs font-bold text-amber-950">
+            🎁 선물 제출 12/23 · {daysUntilGift>0?`D-${daysUntilGift}`:daysUntilGift===0?'D-day':'마감 지남'}
+          </span>
         </div>
         <div className="flex flex-wrap justify-between items-center gap-2 mb-2">
           <div className="text-sm sm:text-base font-bold text-slate-800 flex items-center min-w-0">
