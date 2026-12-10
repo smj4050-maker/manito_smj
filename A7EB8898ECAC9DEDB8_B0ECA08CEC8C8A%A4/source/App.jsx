@@ -3066,6 +3066,12 @@ function PhotoChatView({readOnly=false,isRevealed=false,posts,ready,onPost,onDel
     <div className="flex items-end justify-between border-b border-dashed border-slate-300 pb-2"><div><h2 className="text-sm font-bold text-blue-700">📷 울장복 사진첩</h2><p className="text-[10px] text-slate-500 mt-1">사진과 짧은 한마디를 함께 나눠요.</p><p className="mt-2 text-xs font-bold text-orange-700">본인이 누구인지 들키지 않도록 내용 작성에 유의하세요!</p></div></div>
     {!readOnly&&<div className="border border-slate-300 bg-white p-3 rounded-sm">
       {image&&<div className="mb-2 bg-slate-50 p-2 border border-slate-200"><img src={image} alt="올릴 사진 미리보기" className="max-h-40 w-full object-contain"/><button onClick={()=>{fileVersion.current++;setImage('');}} className="text-[10px] text-red-500 mt-1">첨부 취소</button></div>}
+      {!isAdmin&&<div className="mb-3 rounded border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
+        <p className="font-bold">올리기 전에 작성자 이름을 확인해주세요!</p>
+        <p className="mt-1 font-bold">마니또 활동 글 → 가명(별명)</p>
+        <p className="mt-1 font-bold">받은 선물에 대한 감사 인사 → 실명(본명)</p>
+        <p className="mt-2">마니또 활동 글에는 본인이나 마니또 상대가 드러나는 내용·사진을 올리지 않도록 유의해주세요.</p>
+      </div>}
       {!isAdmin&&<label className="mb-2 flex items-center gap-2 text-xs font-bold text-slate-700">작성자 이름
         <select value={nameMode} onChange={event=>setNameMode(event.target.value)} disabled={busy} className="rounded border border-slate-300 bg-white px-2 py-1.5 text-xs">
           <option value="nickname">별명</option><option value="real">본명</option>
