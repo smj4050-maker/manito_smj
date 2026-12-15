@@ -5129,14 +5129,24 @@ function ProjectorMessage({roundId,memberId}){
       setCooldown({key:cooldownKey,until:next});
       setNow(sentAt);
       setMessage('');setStatus('방장 화면에 보냈어요.');
-    }catch{setStatus('전송하지 못했어요. 잠시 뒤 다시 시도해 주세요.');}
+    }catch(error){
+      if(error?.code==='permission-denied'){
+        const retryAt=Date.now();
+        const next=retryAt+10000;
+        setCooldown({key:cooldownKey,until:next});
+        setNow(retryAt);
+        setStatus('메시지는 10초 간격으로 보낼 수 있어요. 계속 보내지지 않으면 방장에게 알려주세요.');
+      }else{
+        setStatus('연결 상태를 확인한 뒤 다시 시도해 주세요.');
+      }
+    }
     finally{inFlight.current=false;setBusy(false);}
   };
   return channel&&r.default.createElement("form",{className:"mt-3 rounded border bg-white p-3",onSubmit:send},
     r.default.createElement("label",{htmlFor:"projector-message",className:"block font-bold"},"방장 화면에 말풍선 보내기",channel==='projectorTestMessages'?' (테스트)':''),
     r.default.createElement("input",{id:"projector-message",className:"my-2 block w-full rounded border p-2",maxLength:40,value:message,onChange:event=>setMessage(event.target.value),placeholder:"빔으로 모두에게 보일 한마디"}),
-    r.default.createElement("button",{type:"submit",disabled:busy||seconds>0||!message.trim(),className:"rounded bg-green-800 px-3 py-2 text-white disabled:opacity-50"},busy?"보내는 중…":seconds>0?`${seconds}초 뒤에 보낼 수 있어요`:"말풍선 보내기"),
-    r.default.createElement("p",{role:"status",className:"mt-1 text-xs"},status));
+    r.default.createElement("button",{type:"submit",disabled:busy||seconds>0||!message.trim(),className:"rounded bg-green-800 px-3 py-2 text-white disabled:opacity-50"},busy?"보내는 중…":"말풍선 보내기"),
+    r.default.createElement("p",{role:"status",className:"mt-1 text-xs"},seconds>0?`${seconds}초 뒤에 다시 보낼 수 있어요.`:status));
 }
 function useProjectorNotes(roundId){
   const channel=useProjectorChannel();
