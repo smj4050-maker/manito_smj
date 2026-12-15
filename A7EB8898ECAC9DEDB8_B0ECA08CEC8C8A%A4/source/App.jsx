@@ -290,7 +290,8 @@ function ProjectorTestStart({roundId}){
   const {now,remaining}=useProjectorTestWindow(roundId);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
-  if(!roundId||now>=projectorStart)return null;
+  const unavailable=!roundId?'회차 정보를 불러오면 테스트할 수 있어요.':now>=projectorStart?'정식 오픈 이후에는 5분 테스트가 종료돼요.':'';
+  const status=error||unavailable;
   const start=async()=>{
     setBusy(true);setError('');
     try{await setDoc(projectorTestDoc(),{roundId,startedAt:serverTimestamp()});}
@@ -298,9 +299,9 @@ function ProjectorTestStart({roundId}){
     finally{setBusy(false);}
   };
   return React.createElement('div',{'data-projector-test':true,className:'relative self-start text-xs'},
-    React.createElement('button',{type:'button',disabled:busy||remaining>0,onClick:start,className:'rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60'},
+    React.createElement('button',{type:'button',disabled:busy||remaining>0||!!unavailable,onClick:start,className:'rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60'},
       remaining>0?`테스트 진행 중 · ${remaining}초 남음`:'말풍선 5분 테스트 열기'),
-    error&&React.createElement('p',{role:'alert',className:'absolute right-0 top-full z-50 mt-1 w-56 rounded border bg-white p-2 text-red-700 shadow-md'},error));
+    status&&React.createElement('p',{role:'alert',className:'absolute right-0 top-full z-50 mt-1 w-56 rounded border bg-white p-2 text-red-700 shadow-md'},status));
 }
 function ProjectorMessage({roundId,memberId}){
   const channel=useProjectorChannel(roundId);
@@ -1581,7 +1582,7 @@ export default function App() {
  [data-projector-home]:has([data-projector-test]) [data-testid="bgm-bar"] {right:311px;}
 
  [data-projector-home] [data-testid="main-scroll"]{padding:0!important}
- [data-projector-home] [data-projector-actions]{position:absolute;right:6px;top:4px;z-index:15}
+ [data-projector-home] [data-projector-actions]{position:absolute;right:6px;top:4px;z-index:35;isolation:isolate}
  [data-projector-home] [data-projector-actions] button{font-size:12px;padding:4px 7px}
  [data-projector-home] .presentation-body{margin-top:0!important}
  [data-projector-home] .room-scroll{align-items:start}
