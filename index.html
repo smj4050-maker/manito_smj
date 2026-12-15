@@ -5197,17 +5197,24 @@ function shortenProjectorRests(world){
 const projectorArtLights=[[-431.5, 134.8, 0], [-336.6, 93.2, 0], [-253.1, 93.2, 0], [-208.7, 62.4, 0], [95.6, 85.7, 0], [79.1, 57.4, 0], [208.1, 130.7, 0], [221.5, 49.9, 0], [426.8, 27.5, 0], [493.8, 17.5, 0], [553.6, 27.5, 0], [790.9, 115.7, 0], [908.5, 85.7, 0], [925.0, 50.8, 0], [1215.9, 64.9, 0], [1265.4, 94.9, 0], [1343.8, 101.5, 0], [1408.8, 133.2, 0], [1431.5, 68.2, 0], [-417.1, 283.8, 0], [-251.0, 273.8, 0], [-17.9, 275.5, 0], [55.4, 377.8, 0], [155.5, 391.2, 0], [263.8, 306.3, 0], [366.9, 280.5, 0], [622.8, 319.6, 0], [864.1, 301.3, 0], [943.6, 298.0, 0], [1013.7, 269.7, 0], [1240.7, 270.5, 0], [1408.8, 289.6, 0], [-456.3, 71.6, 1], [-405.7, 54.9, 1], [-368.6, 37.5, 1], [-301.5, 25.8, 1], [-174.7, 15.8, 1], [144.1, 28.3, 1], [251.4, 8.3, 1], [304.0, 35.0, 1], [352.5, 57.4, 1], [645.5, 53.3, 1], [712.5, 23.3, 1], [860.0, 19.1, 1], [1157.1, 21.6, 1], [1288.1, 34.1, 1], [1378.9, 58.3, 1], [1444.9, 84.9, 1], [337.0, 208.9, 1], [379.3, 209.7, 1], [422.6, 211.4, 1], [466.0, 210.6, 1], [518.6, 216.4, 1], [562.9, 214.7, 1], [608.3, 211.4, 1], [648.5, 206.4, 1], [707.3, 205.6, 1], [768.2, 199.7, 1], [-301.5, 318.8, 1], [-215.9, 325.4, 1], [-166.4, 337.1, 1], [-100.4, 318.8, 1], [1049.8, 329.6, 1], [1135.5, 319.6, 1], [1181.9, 334.6, 1], [1274.7, 327.9, 1], [1340.7, 339.6, 1], [337.0, 254.7, 1], [378.3, 256.3, 1], [418.5, 255.5, 1], [538.2, 256.3, 1], [589.7, 258.0, 1]];
 function ProjectorArtLights(){
   const el=r.default.createElement;
+  const id=r.useId();
+  const groups=[0,1,2].map(group=>projectorArtLights.filter((_,index)=>index%3===group));
+  groups.push([[793,396,0]]);
   return el('g',{pointerEvents:'none','aria-hidden':true},
-    el('defs',null,el('radialGradient',{id:'projector-art-glow'},
-      el('stop',{stopColor:'#fff1ae',stopOpacity:.94}),
-      el('stop',{offset:.37,stopColor:'#ffcf70',stopOpacity:.58}),
-      el('stop',{offset:1,stopColor:'#ffae45',stopOpacity:0}))),
-    projectorArtLights.map(([x,y,small],index)=>el('g',{key:index,transform:`translate(${x} ${y})`},
-      el('ellipse',{rx:small?4:8,ry:small?4:11,fill:'#3a252b',opacity:.46}),
-      el('g',{className:'projector-art-light',style:{animationDelay:`-${index*.63%3.4}s`,
-        animationDuration:`${2.7+index%9*.22}s`}},
-        el('ellipse',{rx:small?11:23,ry:small?10:27,fill:'url(#projector-art-glow)'}),
-        el('ellipse',{rx:small?1.7:3.5,ry:small?1.9:6,fill:'#fff1b1'})))));
+    el('defs',null,
+      el('radialGradient',{id:id+'-falloff'},
+        el('stop',{stopColor:'white'}),
+        el('stop',{offset:.45,stopColor:'white',stopOpacity:.85}),
+        el('stop',{offset:1,stopColor:'white',stopOpacity:0})),
+      groups.map((lights,group)=>el('mask',{key:group,id:id+'-light-'+group,
+        maskUnits:'userSpaceOnUse',x:-480,y:0,width:1960,height:650},
+        lights.map(([x,y,small],index)=>el('ellipse',{key:index,cx:x,cy:y,
+          rx:group===3?35:small?12:16,ry:group===3?28:small?11:20,
+          fill:`url(#${id}-falloff)`}))))),
+    groups.map((_,group)=>el('g',{key:group,mask:`url(#${id}-light-${group})`},
+      el('image',{href:oD,x:-480,y:0,width:1960,height:650,preserveAspectRatio:'none',
+        className:group===3?'projector-art-light projector-hearth-light':'projector-art-light',
+        style:{animationDelay:`-${group*1.17}s`,animationDuration:group===3?'1.8s':`${3.4+group*.65}s`}}))));
 }
 function ProjectorOverlay(){
   return r.default.createElement("div",{className:"projector-overlay","aria-hidden":true},
@@ -5435,7 +5442,9 @@ ${nA}`;vB.current=Ja;let _a={...E,pairs:BA||E.isRevealed?I:null},ns=!w||!!t&&!R|
   }
   [data-projector-home] [data-fit-room="true"] .room-scroll::before {display:none;}
 }
-.projector-art-light {animation:projector-art-light 3.4s ease-in-out infinite;}
+.projector-art-light {filter:brightness(1.42) saturate(1.08);animation:projector-art-light 3.4s ease-in-out infinite;}
+.projector-hearth-light {filter:brightness(1.5) saturate(1.16);}
+.room-stage[data-terraces="true"] :is(.hearth-glow,.hearth-flames,.candle-halo,.candle-flame,.house-light) {display:none;}
 @keyframes projector-art-light {
   0%,100% {opacity:0}
   34% {opacity:.95}
