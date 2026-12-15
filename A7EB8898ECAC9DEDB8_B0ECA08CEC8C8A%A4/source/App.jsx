@@ -254,12 +254,12 @@ function StandardBgm() {
 }
 
 
-const projectorStart=Date.parse('2026-12-24T00:00:00+09:00');
+const projectorStart=Date.parse('2026-12-23T22:00:00+09:00');
 const projectorEnd=Date.parse('2026-12-25T00:00:00+09:00');
 function useProjectorChannel(){
   const [now,setNow]=useState(Date.now);
   useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),15000);return ()=>clearInterval(timer);},[]);
-  return now<projectorStart?'projectorTestMessages':now<projectorEnd?'projectorMessages':null;
+  return now>=projectorStart&&now<projectorEnd?'projectorMessages':null;
 }
 function ProjectorMessage({roundId,memberId}){
   const channel=useProjectorChannel();
@@ -304,14 +304,27 @@ function ProjectorMessage({roundId,memberId}){
       setCooldown({key:cooldownKey,until:next});
       setNow(sentAt);
       setMessage('');setStatus('방장 화면에 보냈어요.');
-    }catch{setStatus('전송하지 못했어요. 잠시 뒤 다시 시도해 주세요.');}
+    }catch(error){
+      if(error?.code==='permission-denied'){
+        const retryAt=Date.now();
+        const next=retryAt+10000;
+        setCooldown({key:cooldownKey,until:next});
+        setNow(retryAt);
+        setStatus('메시지는 10초 간격으로 보낼 수 있어요. 계속 보내지지 않으면 방장에게 알려주세요.');
+      }else{
+        setStatus('연결 상태를 확인한 뒤 다시 시도해 주세요.');
+      }
+    }
     finally{inFlight.current=false;setBusy(false);}
   };
-  return channel&&React.createElement("form",{className:"mt-3 rounded border bg-white p-3",onSubmit:send},
-    React.createElement("label",{htmlFor:"projector-message",className:"block font-bold"},"방장 화면에 말풍선 보내기",channel==='projectorTestMessages'?' (테스트)':''),
+  if(!channel)return Date.now()<projectorStart
+    ?React.createElement("p",{className:"mt-3 rounded border border-amber-300 bg-amber-50 p-3 text-center font-bold text-amber-900"},"🎁 12월 24일 아침, 히든 기능 오픈!")
+    :null;
+  return React.createElement("form",{className:"mt-3 rounded border bg-white p-3",onSubmit:send},
+    React.createElement("label",{htmlFor:"projector-message",className:"block font-bold"},"방장 화면에 말풍선 보내기"),
     React.createElement("input",{id:"projector-message",className:"my-2 block w-full rounded border p-2",maxLength:40,value:message,onChange:event=>setMessage(event.target.value),placeholder:"빔으로 모두에게 보일 한마디"}),
-    React.createElement("button",{type:"submit",disabled:busy||seconds>0||!message.trim(),className:"rounded bg-green-800 px-3 py-2 text-white disabled:opacity-50"},busy?"보내는 중…":seconds>0?`${seconds}초 뒤에 보낼 수 있어요`:"말풍선 보내기"),
-    React.createElement("p",{role:"status",className:"mt-1 text-xs"},status));
+    React.createElement("button",{type:"submit",disabled:busy||seconds>0||!message.trim(),className:"rounded bg-green-800 px-3 py-2 text-white disabled:opacity-50"},busy?"보내는 중…":"말풍선 보내기"),
+    React.createElement("p",{role:"status",className:"mt-1 text-xs"},seconds>0?`${seconds}초 뒤에 다시 보낼 수 있어요.`:status));
 }
 function useProjectorNotes(roundId){
   const channel=useProjectorChannel();
@@ -358,6 +371,30 @@ function shortenProjectorRests(world){
     }
   }
 }
+
+const projectorArtLights=[[-423.15, 136.46, 0], [-328.4, 91.57, 0], [-245.38, 94.27, 0], [-200.26, 63.74, 0], [102.95, 86.19, 0], [224.77, 43.99, 0], [216.65, 131.98, 0], [348.4, 86.19, 0], [432.32, 26.93, 0], [499.1, 17.06, 0], [557.75, 26.93, 0], [779.74, 43.09, 0], [792.38, 111.33, 0], [908.78, 84.39, 0], [927.73, 49.38, 0], [1220.11, 64.64, 0], [1265.23, 93.37, 0], [1341.93, 100.55, 0], [1408.71, 136.46, 0], [1433.98, 163.4, 0], [1443.9, 58.36, 0], [-406.91, 283.7, 0], [-240.87, 270.23, 0], [-10.76, 271.13, 0], [72.27, 281.01, 0], [61.44, 388.74, 0], [162.5, 404.9, 0], [273.5, 307.04, 0], [324.94, 277.42, 0], [309.59, 342.96, 0], [864.57, 298.96, 0], [947.59, 298.07, 0], [1009.85, 269.34, 0], [1241.77, 271.13, 0], [1413.22, 287.29, 0], [-460.15, 282.8, 0], [-452.03, 74.52, 1], [-402.39, 69.13, 1], [-381.64, 55.66, 1], [-352.76, 48.48, 1], [-283.28, 63.74, 1], [-166.87, 44.89, 1], [75.87, 36.81, 1], [129.12, 70.03, 1], [158.9, 77.21, 1], [268.08, 48.48, 1], [382.69, 51.17, 1], [456.69, 55.66, 1], [535.19, 46.69, 1], [666.04, 56.56, 1], [830.28, 50.28, 1], [881.71, 65.54, 1], [1195.75, 46.69, 1], [1302.23, 62.85, 1], [1370.81, 51.17, 1], [1427.66, 100.55, 1], [314.11, 197.51, 1], [339.37, 202.9, 1], [397.13, 204.7, 1], [423.3, 210.98, 1], [452.17, 210.08, 1], [481.95, 205.59, 1], [541.51, 204.7, 1], [592.95, 206.49, 1], [628.14, 213.67, 1], [688.6, 206.49, 1], [738.23, 209.19, 1], [785.16, 199.31, 1], [384.49, 254.97, 1], [405.25, 253.18, 1], [428.71, 254.97, 1], [549.63, 258.56, 1], [574.9, 257.67, 1], [603.78, 255.87, 1], [718.38, 342.06, 1], [750.87, 340.26, 1], [797.79, 347.44, 1], [828.47, 351.04, 1], [866.37, 348.34, 1], [-304.03, 611.4, 1], [-235.45, 620.37, 1], [-196.65, 627.56, 1], [-153.33, 633.84, 1], [-73.92, 638.33, 1], [227.48, 633.84, 1], [289.74, 641.02, 1], [344.79, 640.12, 1], [423.3, 642.82, 1], [483.76, 643.72, 1], [541.51, 641.92, 1], [612.8, 636.53, 1], [681.38, 637.43, 1], [746.35, 635.64, 1], [916.0, 636.53, 1], [989.1, 633.84, 1], [1095.58, 633.84, 1], [1174.99, 632.04, 1], [1256.21, 623.07, 1], [1299.52, 613.19, 1]];
+function ProjectorArtLights(){
+  const el=React.createElement;
+  const id='room-glow-'+React.useId().replace(/[^a-z0-9_-]/gi,'');
+  const groups=[0,1,2].map(group=>projectorArtLights.filter((_,index)=>index%3===group));
+  groups.push([[795.08, 395.03, 0]]);
+  groups.push([[795,432,0],[800,462,0],[-250,370,0],[1030,365,0],[500,207,0]]);
+  return el('g',{pointerEvents:'none','aria-hidden':true},
+    el('defs',null,
+      el('radialGradient',{id:id+'-falloff'},
+        el('stop',{stopColor:'white'}),
+        el('stop',{offset:.45,stopColor:'white',stopOpacity:.85}),
+        el('stop',{offset:1,stopColor:'white',stopOpacity:0})),
+      groups.map((lights,group)=>el('mask',{key:group,id:id+'-light-'+group,
+        maskUnits:'userSpaceOnUse',x:-480,y:0,width:1960,height:650},
+        lights.map(([x,y,small],index)=>el('ellipse',{key:index,cx:x,cy:y,
+          rx:group===4?72:group===3?36:small?11:17,ry:group===4?33:group===3?27:small?10:21,
+          fill:`url(#${id}-falloff)`}))))),
+    groups.map((_,group)=>el('g',{key:group,mask:`url(#${id}-light-${group})`},
+      el('image',{href:WIDE_ROOM_ART,x:-480,y:0,width:1960,height:650,preserveAspectRatio:'none',
+        className:group===4?'projector-reflection':group===3?'projector-art-light projector-hearth-light':'projector-art-light',
+        style:{animationDelay:`-${group===4?3.51:group*1.17}s`,animationDuration:group>=3?'2.35s':`${3.4+group*.65}s`}}))));
+}
 function ProjectorOverlay(){
   return React.createElement("div",{className:"projector-overlay","aria-hidden":true},
     Array.from({length:68},(_,i)=>React.createElement("i",{key:i,style:{
@@ -366,15 +403,18 @@ function ProjectorOverlay(){
 function ResidentMessage({message,scale}){
   if(!message)return null;
   const lines=[];
-  const characters=Array.from(message.replace(/\s+/g,' '));
+  const clean=message.replace(/\s+/g,' ');
+  const characters=typeof Intl.Segmenter==='function'
+    ?Array.from(new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(clean),part=>part.segment)
+    :Array.from(clean);
   for(let index=0;index<characters.length;index+=12) lines.push(characters.slice(index,index+12).join(''));
-  const width=Math.max(44,Math.min(164,Math.max(...lines.map(line=>Array.from(line).length))*12+16));
+  const width=Math.max(44,Math.min(164,Math.max(...lines.map(line=>line.length))*12+16));
   const height=lines.length*14+10;
-  return React.createElement("g",{transform:`translate(0 ${-48*scale*650/800-22})`,pointerEvents:"none",role:"img","aria-label":message},
+  return React.createElement("g",{transform:`translate(0 ${-48*scale*650/800-9})`,pointerEvents:"none",role:"img","aria-label":message},
     React.createElement("path",{d:"M-5 -2 L0 5 L5 -2",fill:"#fff4dc",stroke:"#ba8b47",strokeWidth:1.4}),
     React.createElement("rect",{x:-width/2,y:-height,width,height,rx:7,fill:"#fff4dc",stroke:"#ba8b47",strokeWidth:1.4}),
     lines.map((line,index)=>React.createElement("text",{key:index,x:0,y:-height+15+index*14,
-      textAnchor:"middle",fontSize:12,fontWeight:700,fill:"#382719"},line)));
+      textAnchor:"middle",fontSize:12,fontWeight:700,fontFamily:'system-ui, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif',fill:"#382719"},line)));
 }
 function ProjectorBgm() {
   const [playing,setPlaying]=useState(false);
@@ -1519,6 +1559,49 @@ export default function App() {
 @media(prefers-reduced-motion:reduce){
   [data-projector-home] :is(.candle-flame,.fire-tongue,.house-light,.candle-halo,.hearth-glow){animation:none}
 }
+
+@media (min-width:1024px) {
+  [data-projector-home] [data-fit-room="true"] .room-scroll {
+    display:block;container-type:normal;
+  }
+  [data-projector-home] [data-fit-room="true"] .room-scroll > .room-stage {
+    position:absolute;inset:0;width:auto;height:auto;aspect-ratio:auto;margin:0;
+  }
+  [data-projector-home] [data-fit-room="true"] .room-scroll > .room-stage > :is(svg,canvas) {
+    position:absolute;inset:0;display:block;width:100%;height:100%;
+  }
+  [data-projector-home] [data-fit-room="true"] .room-scroll::before {display:none;}
+  [data-projector-home] [data-fit-room="true"] .room-caption {display:none;}
+}
+.projector-art-light {filter:brightness(.28);animation:projector-art-light 3.4s ease-in-out infinite;}
+.projector-hearth-light {filter:brightness(.36);animation-name:projector-fire-core;}
+.projector-reflection {filter:brightness(1.33) saturate(1.14);animation:projector-fire-reflection 2.35s ease-in-out infinite;}
+@keyframes projector-fire-core {
+  0%,100% {opacity:.26}
+  12% {opacity:.68}
+  27% {opacity:.18}
+  43% {opacity:.78}
+  55% {opacity:.36}
+  70% {opacity:.6}
+  88% {opacity:.17}
+}
+@keyframes projector-fire-reflection {
+  0%,100% {opacity:.58}
+  12% {opacity:.18}
+  27% {opacity:.64}
+  43% {opacity:.12}
+  55% {opacity:.48}
+  70% {opacity:.25}
+  88% {opacity:.67}
+}
+.room-stage[data-terraces="true"] :is(.hearth-glow,.hearth-flames,.candle-halo,.candle-flame,.house-light) {display:none;}
+@keyframes projector-art-light {
+  0%,100% {opacity:0}
+  28% {opacity:.84}
+  53% {opacity:.22}
+  74% {opacity:.67}
+}
+@media(prefers-reduced-motion:reduce){:is(.projector-art-light,.projector-reflection){animation:none;opacity:0}}
 .projector-overlay{position:absolute;inset:24px 0 0;pointer-events:none;overflow:hidden;z-index:4}
 .projector-overlay i{position:absolute;top:-8px;border-radius:50%;background:#f8fcff;box-shadow:0 0 4px #d7edff,0 1px 2px #142c53aa;animation:projector-snow linear infinite}
 @keyframes projector-snow{to{transform:translate(40px,100vh)}}
@@ -2196,6 +2279,7 @@ function ChristmasMiniroom({profiles,myName,myMemberId,onEdit,treePosts,onTreeSa
           <g className="room-background-layer" pointerEvents="none">
           {wide?<image href={WIDE_ROOM_ART} x={worldLeft} width={worldWidth} height="650" preserveAspectRatio="none"/>:<image href={ROOM_BACKGROUND} width="1000" height="650" preserveAspectRatio="none" pointerEvents="none"/>}
           <defs><radialGradient id="fire-warm-glow"><stop stopColor="#ffbd58" stopOpacity=".55"/><stop offset="1" stopColor="#ffae42" stopOpacity="0"/></radialGradient></defs>
+          {wide&&<ProjectorArtLights />}
           <ellipse className="hearth-glow" cx="817" cy="425" rx="91" ry="64" fill="url(#fire-warm-glow)" pointerEvents="none"/>
           <g className="hearth-flames" transform="translate(818 438)" pointerEvents="none"><path className="fire-tongue" d="M-16 0Q-23-13-12-24Q-11-15-7-18Q-9-35 1-43Q-3-24 8-19Q9-28 13-30Q26-11 17 0Z" fill="#ff8d2588"/><path className="fire-tongue flame-inner" d="M-9 0Q-15-14-5-23Q-5-14 2-28Q6-19 8-15Q16-8 10 0Z" fill="#ffdf8799"/></g>
           {[[754,340],[765,345],[682,150],[361,152]].map(([x,y],index)=><g key={index} transform={`translate(${x} ${y})`} pointerEvents="none"><ellipse className="candle-halo" cy="-6" rx="13" ry="19" fill="url(#fire-warm-glow)" style={{animationDelay:`${index*.3}s`}}/><rect x="-1.5" y="-3" width="3" height="8" fill="#f2d9a2"/><path className="candle-flame" d="M0-12Q-4-6 0-4Q4-6 0-12" fill="#ffda78" style={{animationDelay:`${index*.3}s`}}/></g>)}
@@ -2234,7 +2318,7 @@ function ChristmasMiniroom({profiles,myName,myMemberId,onEdit,treePosts,onTreeSa
               {mine&&<path d="M-3 4H3L0 7Z" fill="#5bac83" pointerEvents="none"/>}
               </g>
               {residentMessages?.has(person.id)&&<ResidentMessage message={residentMessages.get(person.id)} scale={appearance.scale}/>}
-              <g className="resident-tag" transform={`translate(0 ${-48*appearance.scale*650/800-(desktopTerraces?16:0)})`} pointerEvents="none" aria-hidden="true"><rect x={-width/2} width={width} height="16" rx="3" fill="#463026ee" stroke="#fff0ce"/><text y="11.5" textAnchor="middle" fontSize="10" fill="#fff4da">{label}{mine?' · 나':''}</text></g>
+              <g className="resident-tag" transform={`translate(0 ${-48*appearance.scale*650/800-(desktopTerraces?3:0)})`} pointerEvents="none" aria-hidden="true"><rect x={-width/2} width={width} height="16" rx="3" fill="#463026ee" stroke="#fff0ce"/><text y="11.5" textAnchor="middle" fontSize="10" fill="#fff4da">{label}{mine?' · 나':''}</text></g>
             </g></g>;
           })}
           </g>
