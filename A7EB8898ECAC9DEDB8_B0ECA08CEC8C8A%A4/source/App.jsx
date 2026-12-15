@@ -266,21 +266,51 @@ function ProjectorMessage({roundId,memberId}){
   const [message,setMessage]=useState('');
   const [status,setStatus]=useState('');
   const [busy,setBusy]=useState(false);
+  const inFlight=useRef(false);
+  const cooldownKey=JSON.stringify(['manito-projector-cooldown',roundId,channel,memberId]);
+  const [cooldown,setCooldown]=useState({key:null,until:0});
+  const [now,setNow]=useState(Date.now);
+  const storedUntil=()=>{
+    try {return Number(localStorage.getItem(cooldownKey))||0;} catch {return 0;}
+  };
+  useEffect(()=>{
+    setCooldown({key:cooldownKey,until:storedUntil()});
+    setNow(Date.now());
+  },[cooldownKey]);
+  const until=cooldown.key===cooldownKey?cooldown.until:0;
+  const seconds=Math.max(0,Math.ceil((until-now)/1000));
+  useEffect(()=>{
+    if(seconds===0)return;
+    const timer=setTimeout(()=>setNow(Date.now()),Math.max(1,until-Date.now()-(seconds-1)*1000));
+    return ()=>clearTimeout(timer);
+  },[until,seconds]);
   const send=async event=>{
     event.preventDefault();
     const text=message.trim();
-    if(!channel||!text||busy)return;
+    if(!channel||!text||inFlight.current)return;
+    const blockedUntil=Math.max(until,storedUntil());
+    if(blockedUntil>Date.now()){
+      setCooldown({key:cooldownKey,until:blockedUntil});
+      setNow(Date.now());
+      return;
+    }
+    inFlight.current=true;
     setBusy(true);
     try{
       await setDoc(doc(db,'artifacts',appId,'rounds',roundId,channel,memberId),{text,sentAt:serverTimestamp()});
+      const sentAt=Date.now();
+      const next=sentAt+10000;
+      try {localStorage.setItem(cooldownKey,String(next));} catch {}
+      setCooldown({key:cooldownKey,until:next});
+      setNow(sentAt);
       setMessage('');setStatus('방장 화면에 보냈어요.');
     }catch{setStatus('전송하지 못했어요. 잠시 뒤 다시 시도해 주세요.');}
-    finally{setBusy(false);}
+    finally{inFlight.current=false;setBusy(false);}
   };
   return channel&&React.createElement("form",{className:"mt-3 rounded border bg-white p-3",onSubmit:send},
     React.createElement("label",{htmlFor:"projector-message",className:"block font-bold"},"방장 화면에 말풍선 보내기",channel==='projectorTestMessages'?' (테스트)':''),
     React.createElement("input",{id:"projector-message",className:"my-2 block w-full rounded border p-2",maxLength:40,value:message,onChange:event=>setMessage(event.target.value),placeholder:"빔으로 모두에게 보일 한마디"}),
-    React.createElement("button",{type:"submit",disabled:busy||!message.trim(),className:"rounded bg-green-800 px-3 py-2 text-white disabled:opacity-50"},"말풍선 보내기"),
+    React.createElement("button",{type:"submit",disabled:busy||seconds>0||!message.trim(),className:"rounded bg-green-800 px-3 py-2 text-white disabled:opacity-50"},busy?"보내는 중…":seconds>0?`${seconds}초 뒤에 보낼 수 있어요`:"말풍선 보내기"),
     React.createElement("p",{role:"status",className:"mt-1 text-xs"},status));
 }
 function useProjectorNotes(roundId){
@@ -289,15 +319,49 @@ function useProjectorNotes(roundId){
   useEffect(()=>{
     if(!channel||!roundId)return;
     return onSnapshot(query(collection(db,'artifacts',appId,'rounds',roundId,channel),orderBy('sentAt','desc'),limit(100)),
-      snapshot=>setNotes({channel,roundId,messages:new Map(snapshot.docs.map(note=>[note.id,note.data().text]))}),
+      snapshot=>setNotes({channel,roundId,messages:new Map(snapshot.docs.map(note=>{const data=note.data();return [note.id,{text:data.text,expiresAt:(data.sentAt?.toMillis?.()??0)+15000}];}))}),
       ()=>setNotes({channel,roundId,messages:new Map()}));
   },[channel,roundId]);
-  return notes.channel===channel&&notes.roundId===roundId?notes.messages:null;
+  const [,refresh]=useState(0);
+  useEffect(()=>{
+    let timer;
+    const schedule=()=>{
+      const now=Date.now();
+      const next=Math.min(...Array.from(notes.messages.values(),note=>note.expiresAt).filter(time=>time>now));
+      if(Number.isFinite(next)) timer=setTimeout(()=>{refresh(count=>count+1);schedule();},next-now+1);
+    };
+    schedule();
+    return ()=>clearTimeout(timer);
+  },[notes]);
+  return notes.channel===channel&&notes.roundId===roundId
+    ?new Map(Array.from(notes.messages).filter(([,note])=>note.expiresAt>Date.now()).map(([id,note])=>[id,note.text]))
+    :null;
+}
+function syncRoomCrowd(previous,ids,wide,signature,projector){
+  if(previous?.signature===signature)return previous;
+  const world=createCrowd(ids,wide);
+  world.signature=signature;
+  world.wide=wide;
+  if(!projector)return world;
+  const prior=previous?.wide===wide?previous:null;
+  if(prior){world.time=prior.time;world.tick=prior.tick;}
+  const agents=new Map(prior?.agents.map(agent=>[agent.id,agent]));
+  world.agents=world.agents.map(agent=>agents.get(agent.id)||{
+    ...agent,nextAction:world.time+agent.nextAction,actionStarted:world.time+agent.actionStarted
+  });
+  return world;
+}
+function shortenProjectorRests(world){
+  for(const agent of world.agents){
+    if(agent.action==='sit'&&agent.nextAction-world.time>6){
+      agent.nextAction=world.time+3+(agent.seed%301)/100;
+    }
+  }
 }
 function ProjectorOverlay(){
   return React.createElement("div",{className:"projector-overlay","aria-hidden":true},
     Array.from({length:68},(_,i)=>React.createElement("i",{key:i,style:{
-      left:i*47%101+'%',width:2+i%5,height:2+i%5,opacity:.36+i%6*.1,animationDuration:6+i%8+'s',animationDelay:-(i*.37%14)+'s'}})));
+      left:i*47%101+'%',width:3+i%5,height:3+i%5,opacity:.58+i%5*.1,animationDuration:6+i%7+'s',animationDelay:-(i*.37%14)+'s'}})));
 }
 function ResidentMessage({message,scale}){
   if(!message)return null;
@@ -306,7 +370,7 @@ function ResidentMessage({message,scale}){
   for(let index=0;index<characters.length;index+=12) lines.push(characters.slice(index,index+12).join(''));
   const width=Math.max(44,Math.min(164,Math.max(...lines.map(line=>Array.from(line).length))*12+16));
   const height=lines.length*14+10;
-  return React.createElement("g",{transform:`translate(0 ${-48*scale-7})`,pointerEvents:"none",role:"img","aria-label":message},
+  return React.createElement("g",{transform:`translate(0 ${-48*scale*650/800-22})`,pointerEvents:"none",role:"img","aria-label":message},
     React.createElement("path",{d:"M-5 -2 L0 5 L5 -2",fill:"#fff4dc",stroke:"#ba8b47",strokeWidth:1.4}),
     React.createElement("rect",{x:-width/2,y:-height,width,height,rx:7,fill:"#fff4dc",stroke:"#ba8b47",strokeWidth:1.4}),
     lines.map((line,index)=>React.createElement("text",{key:index,x:0,y:-height+15+index*14,
@@ -1456,7 +1520,7 @@ export default function App() {
   [data-projector-home] :is(.candle-flame,.fire-tongue,.house-light,.candle-halo,.hearth-glow){animation:none}
 }
 .projector-overlay{position:absolute;inset:24px 0 0;pointer-events:none;overflow:hidden;z-index:4}
-.projector-overlay i{position:absolute;top:-8px;border-radius:50%;background:white;animation:projector-snow linear infinite}
+.projector-overlay i{position:absolute;top:-8px;border-radius:50%;background:#f8fcff;box-shadow:0 0 4px #d7edff,0 1px 2px #142c53aa;animation:projector-snow linear infinite}
 @keyframes projector-snow{to{transform:translate(40px,100vh)}}
 @media(prefers-reduced-motion:reduce){.projector-overlay i{display:none}}
         .room-fit .room-stage { width:min(100%,1000px);height:auto;aspect-ratio:1000 / 800; }
@@ -2055,7 +2119,7 @@ function ChristmasMiniroom({profiles,myName,myMemberId,onEdit,treePosts,onTreeSa
     const svg=scene.current,stage=svg?.querySelector('.house-depth-stage');if(!stage)return;
     const residents=Array.from(stage.querySelectorAll('.room-resident')),ids=residents.map(node=>node.dataset.memberId);
     const signature=wide+'|'+[...ids].sort().join('|');
-    if(!crowd.current||crowd.current.signature!==signature){crowd.current=createCrowd(ids,wide);crowd.current.signature=signature;}
+    crowd.current=syncRoomCrowd(crowd.current,ids,wide,signature,desktopTerraces);
     const world=crowd.current,byId=new Map(world.agents.map(person=>[person.id,person]));
     const context=crowdCanvas.current?.getContext('2d');
     const atlas=context?new Image():null,tree=context?new Image():null;
@@ -2092,6 +2156,7 @@ function ChristmasMiniroom({profiles,myName,myMemberId,onEdit,treePosts,onTreeSa
     const draw=now=>{
       if(now-painted>=interval){
         stepCrowd(world,Math.min(.1,(now-last)/1000));
+        if(desktopTerraces)shortenProjectorRests(world);
         last=now;painted=now;svg.dataset.motionTime=String(world.time);
         if(context&&atlas.naturalWidth){
           context.setTransform(1,0,0,1,-worldLeft,0);
@@ -2162,14 +2227,14 @@ function ChristmasMiniroom({profiles,myName,myMemberId,onEdit,treePosts,onTreeSa
             const mine=person.name===myName;
             const label=person.nickname+(revealNames&&person.nickname!==person.name?` (${person.name})`: '');
             const width=Math.max(46,(label.length+(mine?3:0))*9);
-            return <g key={person.id}><g className={`room-resident ${selected===person.id||revealNames?'is-selected':''}`} data-member-id={person.id} data-stair-route="up-and-down" role="button" tabIndex={0} aria-label={`${label}의 미니미${mine?' (내 미니미)':''}`} aria-pressed={selected===person.id} onClick={()=>setSelected(selected===person.id?null:person.id)} onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();setSelected(selected===person.id?null:person.id);}}}>
+            return <g key={person.id}><g className={`room-resident ${selected===person.id||revealNames||desktopTerraces?'is-selected':''}`} data-member-id={person.id} data-stair-route="up-and-down" role="button" tabIndex={0} aria-label={`${label}의 미니미${mine?' (내 미니미)':''}`} aria-pressed={selected===person.id} onClick={()=>setSelected(selected===person.id?null:person.id)} onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();setSelected(selected===person.id?null:person.id);}}}>
               <title className="resident-status">산책 중</title>
               <g className="resident-visual" transform={`scale(${appearance.scale} ${appearance.scale*650/800})`}>
               <rect x="-14" y="-37" width="28" height="39" fill="transparent" className="resident-hit"/>
               {mine&&<path d="M-3 4H3L0 7Z" fill="#5bac83" pointerEvents="none"/>}
               </g>
               {residentMessages?.has(person.id)&&<ResidentMessage message={residentMessages.get(person.id)} scale={appearance.scale}/>}
-              <g className="resident-tag" transform={`translate(0 ${-48*appearance.scale*650/800})`} pointerEvents="none" aria-hidden="true"><rect x={-width/2} width={width} height="16" rx="3" fill="#463026ee" stroke="#fff0ce"/><text y="11.5" textAnchor="middle" fontSize="10" fill="#fff4da">{label}{mine?' · 나':''}</text></g>
+              <g className="resident-tag" transform={`translate(0 ${-48*appearance.scale*650/800-(desktopTerraces?16:0)})`} pointerEvents="none" aria-hidden="true"><rect x={-width/2} width={width} height="16" rx="3" fill="#463026ee" stroke="#fff0ce"/><text y="11.5" textAnchor="middle" fontSize="10" fill="#fff4da">{label}{mine?' · 나':''}</text></g>
             </g></g>;
           })}
           </g>
