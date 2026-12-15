@@ -297,10 +297,10 @@ function ProjectorTestStart({roundId}){
     catch{setError('테스트를 열 수 없어요. 규칙 게시 상태를 확인해 주세요.');}
     finally{setBusy(false);}
   };
-  return React.createElement('div',{className:'fixed bottom-4 right-4 z-40 rounded border bg-white p-2 text-xs shadow-md'},
+  return React.createElement('div',{'data-projector-test':true,className:'relative self-start text-xs'},
     React.createElement('button',{type:'button',disabled:busy||remaining>0,onClick:start,className:'rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60'},
       remaining>0?`테스트 진행 중 · ${remaining}초 남음`:'말풍선 5분 테스트 열기'),
-    error&&React.createElement('p',{role:'alert'},error));
+    error&&React.createElement('p',{role:'alert',className:'absolute right-0 top-full z-50 mt-1 w-56 rounded border bg-white p-2 text-red-700 shadow-md'},error));
 }
 function ProjectorMessage({roundId,memberId}){
   const channel=useProjectorChannel(roundId);
@@ -1577,6 +1577,9 @@ export default function App() {
  [data-projector-home] [role="tablist"] {position:relative;margin:0;padding:4px 230px 0 8px;min-height:37px}
  [data-projector-home] [data-testid="bgm-bar"] {position:absolute;right:137px;top:4px;padding:0;background:none;border:0;color:#285a9e}
  [data-projector-home] [data-testid="bgm-bar"] :is(svg,span){display:none}
+ [data-projector-home]:has([data-projector-test]) [role="tablist"] {padding-right:360px;}
+ [data-projector-home]:has([data-projector-test]) [data-testid="bgm-bar"] {right:311px;}
+
  [data-projector-home] [data-testid="main-scroll"]{padding:0!important}
  [data-projector-home] [data-projector-actions]{position:absolute;right:6px;top:4px;z-index:15}
  [data-projector-home] [data-projector-actions] button{font-size:12px;padding:4px 7px}
@@ -2115,13 +2118,13 @@ function PresentationView({profiles,treePosts,onTreeDelete,onPhotoNameChange,rou
       {revealed&&<button type="button" onClick={()=>setShowResults(value=>!value)} className="rounded border bg-white px-3 py-2 text-sm">
         {showResults?'돌아가기':'배정표 보기'}
       </button>}
+      {tab==='home'&&<ProjectorTestStart roundId={roundId}/>}
       <button type="button" disabled={!hasDraw||revealBusy} onClick={reveal}
         className="rounded bg-red-700 px-3 py-2 text-sm font-bold text-white disabled:opacity-50">
         {revealed?'공개 중지':'마니또 공개하기'}
       </button>
     </div>
     <div className="presentation-body w-full">
-      {tab==='home'&&new URLSearchParams(window.location.search).get('projectorTest')==='1'&&<ProjectorTestStart roundId={roundId}/>}
       {tab==='home'&&<ProjectorOverlay />} 
       {tab==='home'&&<ChristmasMiniroom profiles={profiles} treePosts={treePosts} onTreeDelete={onTreeDelete} manageTree demoMode desktopTerraces revealNames={revealed} residentMessages={residentMessages}/>}
       {tab==='photos'&&<PresentationFeed key="photos" kind="photos" roundId={roundId} profiles={profiles} revealed={revealed} onPhotoNameChange={onPhotoNameChange}/>}
