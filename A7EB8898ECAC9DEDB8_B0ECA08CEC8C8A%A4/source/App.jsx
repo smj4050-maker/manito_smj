@@ -256,13 +256,54 @@ function StandardBgm() {
 
 const projectorStart=Date.parse('2026-12-23T22:00:00+09:00');
 const projectorEnd=Date.parse('2026-12-25T00:00:00+09:00');
-function useProjectorChannel(){
+const projectorTestDuration=300000;
+const projectorTestDoc=()=>dataDoc('projector_test_window');
+function useProjectorTestWindow(roundId){
+  const [windowState,setWindowState]=useState(null);
   const [now,setNow]=useState(Date.now);
-  useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),15000);return ()=>clearInterval(timer);},[]);
-  return now>=projectorStart&&now<projectorEnd?'projectorMessages':null;
+  useEffect(()=>{
+    if(!roundId||Date.now()>=projectorStart)return;
+    return onSnapshot(projectorTestDoc(),snapshot=>{
+      const data=snapshot.data();
+      setWindowState(data?{roundId:data.roundId,startedAt:data.startedAt?.toMillis?.()||0}:null);
+      setNow(Date.now());
+    },()=>setWindowState(null));
+  },[roundId]);
+  const endsAt=windowState?.roundId===roundId&&windowState.startedAt
+    ?Math.min(windowState.startedAt+projectorTestDuration,projectorStart):0;
+  useEffect(()=>{
+    const boundary=now<projectorStart?projectorStart:now<projectorEnd?projectorEnd:0;
+    const next=endsAt>now?Math.min(endsAt,now+1000):boundary;
+    if(!next)return;
+    const timer=setTimeout(()=>setNow(Date.now()),Math.min(60000,Math.max(1,next-Date.now())));
+    return ()=>clearTimeout(timer);
+  },[endsAt,now]);
+  const remaining=Math.max(0,Math.ceil((endsAt-now)/1000));
+  return {now,remaining};
+}
+function useProjectorChannel(roundId){
+  const {now,remaining}=useProjectorTestWindow(roundId);
+  if(now>=projectorStart&&now<projectorEnd)return 'projectorMessages';
+  return remaining>0?'projectorTestMessages':null;
+}
+function ProjectorTestStart({roundId}){
+  const {now,remaining}=useProjectorTestWindow(roundId);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  if(!roundId||now>=projectorStart)return null;
+  const start=async()=>{
+    setBusy(true);setError('');
+    try{await setDoc(projectorTestDoc(),{roundId,startedAt:serverTimestamp()});}
+    catch{setError('테스트를 열 수 없어요. 규칙 게시 상태를 확인해 주세요.');}
+    finally{setBusy(false);}
+  };
+  return React.createElement('div',{className:'fixed bottom-4 right-4 z-40 rounded border bg-white p-2 text-xs shadow-md'},
+    React.createElement('button',{type:'button',disabled:busy||remaining>0,onClick:start,className:'rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60'},
+      remaining>0?`테스트 진행 중 · ${remaining}초 남음`:'말풍선 5분 테스트 열기'),
+    error&&React.createElement('p',{role:'alert'},error));
 }
 function ProjectorMessage({roundId,memberId}){
-  const channel=useProjectorChannel();
+  const channel=useProjectorChannel(roundId);
   const [message,setMessage]=useState('');
   const [status,setStatus]=useState('');
   const [busy,setBusy]=useState(false);
@@ -327,7 +368,7 @@ function ProjectorMessage({roundId,memberId}){
     React.createElement("p",{role:"status",className:"mt-1 text-xs"},seconds>0?`${seconds}초 뒤에 다시 보낼 수 있어요.`:status));
 }
 function useProjectorNotes(roundId){
-  const channel=useProjectorChannel();
+  const channel=useProjectorChannel(roundId);
   const [notes,setNotes]=useState({channel:null,roundId:null,messages:new Map()});
   useEffect(()=>{
     if(!channel||!roundId)return;
@@ -2080,6 +2121,7 @@ function PresentationView({profiles,treePosts,onTreeDelete,onPhotoNameChange,rou
       </button>
     </div>
     <div className="presentation-body w-full">
+      {tab==='home'&&new URLSearchParams(window.location.search).get('projectorTest')==='1'&&<ProjectorTestStart roundId={roundId}/>}
       {tab==='home'&&<ProjectorOverlay />} 
       {tab==='home'&&<ChristmasMiniroom profiles={profiles} treePosts={treePosts} onTreeDelete={onTreeDelete} manageTree demoMode desktopTerraces revealNames={revealed} residentMessages={residentMessages}/>}
       {tab==='photos'&&<PresentationFeed key="photos" kind="photos" roundId={roundId} profiles={profiles} revealed={revealed} onPhotoNameChange={onPhotoNameChange}/>}
@@ -3444,7 +3486,7 @@ function ReplyThread({roundId,eventId,role}) {
   const [error,setError]=useState('');
   const thread=()=>collection(db,'artifacts',appId,'rounds',roundId,'events',eventId,'replies');
   useEffect(()=>onSnapshot(query(thread(),orderBy('createdAt','desc'),limit(100)),
-    snapshot=>setReplies(snapshot.docs.toReversed().map(item=>({...item.data(),id:item.id}))),
+    snapshot=>setReplies(snapshot.docs.map(item=>({...item.data(),id:item.id})).reverse()),
     ()=>setError('비밀 답글을 불러오지 못했어요. 잠시 후 다시 열어주세요.')),[roundId,eventId]);
   const send=async event=>{
     event.preventDefault();
@@ -3472,12 +3514,32 @@ function ReplyThread({roundId,eventId,role}) {
   </form>;
 }
 
-function GuestbookView({events,mineEvents,profiles,pairs,isRevealed,myName,onWrite,replyContext,initialMineOnly=false}) {
-  const [mineOnly,setMineOnly]=useState(initialMineOnly);
-  const messages=mineOnly ? (mineEvents || events).filter(event=>currentEventTarget(event, profiles)===myName) : events;
-  return <div className="flex flex-col min-h-full gap-3 pb-4"><div className="flex justify-between items-center border-b border-dashed border-slate-300 pb-2"><h2 className="text-sm font-bold text-blue-700">💌 울장복 방명록</h2>{onWrite&&<button onClick={onWrite} className="text-xs bg-blue-500 text-white border border-blue-700 px-3 py-1.5">일촌평 쓰기</button>}</div><p className="text-[10px] text-slate-500">나에게 온 마니또의 한마디와 다녀간 소식을 확인해보세요.</p>{myName&&<div className="flex gap-1" role="group" aria-label="방명록 보기 필터"><button onClick={()=>setMineOnly(false)} aria-pressed={!mineOnly} className={`text-xs px-3 py-1.5 border ${!mineOnly?'bg-blue-50 border-blue-400 text-blue-700 font-bold':'bg-white border-slate-300 text-slate-500'}`}>전체 글</button><button onClick={()=>setMineOnly(true)} aria-pressed={mineOnly} className={`text-xs px-3 py-1.5 border ${mineOnly?'bg-blue-50 border-blue-400 text-blue-700 font-bold':'bg-white border-slate-300 text-slate-500'}`}>내 마니또 소식</button></div>}<DiaryFeed replyContext={replyContext} events={messages} profiles={profiles} pairs={pairs} isRevealed={isRevealed} title={mineOnly?'내게 남긴 마니또 소식':'우리의 방명록과 활동 소식'} emptyText={mineOnly?'아직 내게 남긴 소식이 없어요.':'아직 방명록이 비어있어요.'}/></div>;
+function GuestbookView({events,mineEvents,profiles,pairs,isRevealed,myName,onWrite,replyContext,initialMineOnly=false}){
+  const [filter,setFilter]=useState(initialMineOnly?'incoming':'all');
+  const personal=mineEvents||events;
+  const ownTargetId=replyContext?.ownTargetId;
+  const views=[
+    {id:'all',label:'전체 글',title:'우리의 방명록과 활동 소식',empty:'아직 방명록이 비어있어요.'},
+    {id:'incoming',label:'내 마니또 소식',title:'내게 남긴 마니또 소식',empty:'아직 내게 남긴 소식이 없어요.'},
+  ];
+  if(ownTargetId)views.push({id:'outgoing',label:'내가 챙길 사람의 소식',title:'내가 챙길 사람에게 남긴 일촌평',empty:'아직 내가 남긴 일촌평이 없어요.'});
+  const view=views.find(item=>item.id===filter)||views[0];
+  const messages=view.id==='incoming'
+    ?personal.filter(event=>replyContext?.memberId&&event.targetId?event.targetId===replyContext.memberId:currentEventTarget(event,profiles)===myName)
+    :view.id==='outgoing'
+      ?personal.filter(event=>event.type==='message'&&event.targetId===ownTargetId)
+      :events;
+  const el=React.createElement;
+  return el("div",{className:"flex flex-col min-h-full gap-3 pb-4"},
+    el("div",{className:"flex justify-between items-center border-b border-dashed border-slate-300 pb-2"},
+      el("h2",{className:"text-sm font-bold text-blue-700"},"💌 울장복 방명록"),
+      onWrite&&el("button",{type:"button",onClick:onWrite,className:"text-xs bg-blue-500 text-white border border-blue-700 px-3 py-1.5"},"일촌평 쓰기")),
+    el("p",{className:"text-[10px] text-slate-500"},"받은 소식과 내가 남긴 일촌평을 확인하고 비밀 답글을 이어 쓰세요."),
+    myName&&el("div",{className:"flex flex-wrap gap-1",role:"group","aria-label":"방명록 보기 필터"},
+      views.map(item=>el("button",{key:item.id,type:"button",onClick:()=>setFilter(item.id),"aria-pressed":view.id===item.id,
+        className:"text-xs px-3 py-1.5 border "+(view.id===item.id?"bg-blue-50 border-blue-400 text-blue-700 font-bold":"bg-white border-slate-300 text-slate-500")},item.label))),
+    el(DiaryFeed,{key:view.id,replyContext,events:messages,profiles,pairs,isRevealed,title:view.title,emptyText:view.empty}));
 }
-
 function ornamentPoint(index, count) {
   // A fixed permutation spreads early ornaments across the entire tree without overlaps.
   const position = count <= 78 ? (index * 29 + 32) % 78 : index;
