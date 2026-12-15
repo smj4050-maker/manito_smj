@@ -5191,15 +5191,18 @@ function ProjectorOverlay(){
 function ResidentMessage({message,scale}){
   if(!message)return null;
   const lines=[];
-  const characters=Array.from(message.replace(/\s+/g,' '));
+  const clean=message.replace(/\s+/g,' ');
+  const characters=typeof Intl.Segmenter==='function'
+    ?Array.from(new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(clean),part=>part.segment)
+    :Array.from(clean);
   for(let index=0;index<characters.length;index+=12) lines.push(characters.slice(index,index+12).join(''));
-  const width=Math.max(44,Math.min(164,Math.max(...lines.map(line=>Array.from(line).length))*12+16));
+  const width=Math.max(44,Math.min(164,Math.max(...lines.map(line=>line.length))*12+16));
   const height=lines.length*14+10;
   return r.default.createElement("g",{transform:`translate(0 ${-48*scale*650/800-22})`,pointerEvents:"none",role:"img","aria-label":message},
     r.default.createElement("path",{d:"M-5 -2 L0 5 L5 -2",fill:"#fff4dc",stroke:"#ba8b47",strokeWidth:1.4}),
     r.default.createElement("rect",{x:-width/2,y:-height,width,height,rx:7,fill:"#fff4dc",stroke:"#ba8b47",strokeWidth:1.4}),
     lines.map((line,index)=>r.default.createElement("text",{key:index,x:0,y:-height+15+index*14,
-      textAnchor:"middle",fontSize:12,fontWeight:700,fill:"#382719"},line)));
+      textAnchor:"middle",fontSize:12,fontWeight:700,fontFamily:'system-ui, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif',fill:"#382719"},line)));
 }
 function ProjectorBgm(){
   const [playing,setPlaying]=r.useState(false);
